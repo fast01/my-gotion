@@ -60,7 +60,8 @@ Recent decisions affecting current work:
 - [Init]: 采用 egoist/mygo 桌面底座（零 cgo、原生系统 Webview、50MB 内存占用）。
 - [Init]: 采用方案 4 混合架构（独立 JSON 文件作为持久化 SSOT + 纯 Go SQLite 作为查询与全文搜索投影缓存）。
 - [Init]: 同步引擎采用标准 WebDAV，支持 3-5s 防抖自动同步，页面级冲突副本隔离，资产单独队列同步。
-- [Init]: 前端技术栈选用 React 19 + TypeScript + Tailwind CSS v4 + TipTap 2。
+- [Init]: 前端技术栈选用 React 19 + TypeScript + Tailwind CSS v4 + TipTap 2，坚决弃用 Go Native UI（富文本排版与 IME 成本过高）。
+- [Init]: 前端全面引入 TanStack 家族（TanStack Table 无头表格、TanStack Query 响应式 IPC 缓存、TanStack Virtual 万行虚拟滚动）。
 
 ### Pending Todos
 

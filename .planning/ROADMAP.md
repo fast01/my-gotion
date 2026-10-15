@@ -29,7 +29,7 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: 搭建 MyGo 桌面基础框架、Vite + React 19 + Tailwind CSS v4 模板与 Go ↔ TS 类型生成。
+- [ ] 01-01: 搭建 MyGo 桌面基础框架、Vite + React 19 + Tailwind CSS v4 模板与 Go ↔ TS 类型生成，配置 TanStack Query 响应式缓存桥接。
 - [ ] 01-02: 实现方案4存储引擎（原子 JSON 读写器、SQLite 投影索引器、页面树 CRUD RPC 与侧边栏 UI）。
 
 ### Phase 2: Block 块级富文本编辑引擎
@@ -76,7 +76,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 04-01: Database 核心数据结构、SQLite JSON 投影表与前端 Table 视图组件开发（列定义与行编辑）。
+- [ ] 04-01: Database 核心数据结构、SQLite JSON 投影表与前端 TanStack Table + TanStack Virtual 视图组件开发（无头列定义、行编辑与万行虚拟滚动）。
 - [ ] 04-02: 表格排序、过滤算法对接与行记录作为独立子页面打开功能。
 
 ### Phase 5: WebDAV 增量同步与冲突隔离

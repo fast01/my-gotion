@@ -25,7 +25,7 @@ MyGotion 是一个以纯本地优先（Local-First）、极低资源占用、零
 - **存储与索引**: 独立 JSON 文件（持久化 SSOT）+ `modernc.org/sqlite` (^v1.59.0，纯 Go，WAL 模式，内置 FTS5 与 JSON1 扩展）。
 - **编辑内核**: `TipTap` (`@tiptap/react` ^2.27.0) — 无头 ProseMirror 封装，原生支持自定义 React NodeView（Callout、代码高亮、内嵌 Database Table）、`@tiptap/suggestion` 快捷指令。
 - **WebDAV 同步**: `github.com/studio-b12/gowebdav` (^v0.10.0) — 支持标准 RFC 4918、流式传输、Basic/Digest 认证；预留 `StorageProvider` 接口供未来扩展。
-- **前端 UI 与交互**: Tailwind CSS v4、Radix UI 无头组件、`cmdk` 指令面板、`@dnd-kit` 指针拖拽、`zustand` 客户端状态与 `@tanstack/react-query` 桥接缓存。
+- **前端 UI 与交互**: Tailwind CSS v4、Radix UI 无头组件、`cmdk` 指令面板、`@dnd-kit` 指针拖拽、`zustand` 客户端瞬态状态，以及 **TanStack 全家桶**（`@tanstack/react-table` 提供无头多维表格状态机，`@tanstack/react-query` 桥接 Go IPC 缓存与自动失效重拉，`@tanstack/react-virtual` 保证万行表格 60fps 虚拟滚动）。
 
 ### Expected Features
 

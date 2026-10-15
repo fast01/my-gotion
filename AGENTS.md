@@ -10,7 +10,7 @@
 
 ### Constraints
 
-- **Tech Stack**: 后端使用 Go (mygo 框架，无 cgo，使用 pure Go 的 `modernc.org/sqlite`)；前端使用 React + TypeScript + Tailwind CSS + Vite。
+- **Tech Stack**: 后端使用 Go (mygo 框架，无 cgo，使用 pure Go 的 `modernc.org/sqlite`)；前端使用 React + TypeScript + Tailwind CSS + Vite，核心框架集成 TanStack 家族（Table、Query、Virtual）与 TipTap 2。
 - **Compatibility**: 跨主流操作系统 (Linux GTK3, macOS, Windows 10/11)。
 - **Network**: 完全离线优先，网络断开时不影响任何读写操作，恢复网络后自动增量同步。
 
@@ -49,6 +49,8 @@
 | **`lucide-react`** | `^1.16.0` | Notion-style line icons | Clean, consistent, tree-shakeable SVG icon set for sidebar page icons, slash menu icons, database property indicators, and sync badges. |
 | **`zustand`** | `^5.0.3` | Lightweight client-side reactive store | Manages client-only state: active document ID, sidebar expand/collapse, active theme (light/dark/system), multi-select states, and modal visibility. |
 | **`@tanstack/react-query`** | `^5.66.0` | Async server/bridge state management | Coordinates data fetching from the Go backend (`mygo.ts`), caching document projections, handling database table queries, and invalidating caches on Go event emissions (`events.syncStatus.on`, `events.documentUpdated.on`). |
+| **`@tanstack/react-table`** | `^8.21.0` | Headless Database Table engine | Powers the Notion-style multi-dimensional Database Table view. Provides a headless state machine for column definitions, cell renderers, multi-column sorting, row filtering, column resizing, and row selection without imposing HTML/CSS constraints. |
+| **`@tanstack/react-virtual`** | `^3.13.0` | High-performance DOM virtualization | Virtualizes large database tables and infinite page lists so only rows visible in the viewport are rendered, maintaining 60fps scrolling and tiny memory overhead on large workspaces. |
 | **`clsx` & `tailwind-merge`** | `^2.1.1` / `^3.0.0` | Safe dynamic className merging | Implements the standard `cn(...)` utility for conflict-free dynamic Tailwind styling. |
 | **`date-fns`** | `^4.1.0` | Date manipulation and formatting | Formats dates in Database Table date columns, page timestamps, and WebDAV sync logs. |
 | **`golang.org/x/text/unicode/norm`** | `^0.2.0` | Unicode NFC normalization in Go | Critical for cross-platform file paths and WebDAV URLs: normalizes macOS NFD filenames to NFC before sending to remote servers or saving locally. |

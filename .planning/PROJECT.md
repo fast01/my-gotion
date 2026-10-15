@@ -42,7 +42,7 @@
 
 ## Constraints
 
-- **Tech Stack**: 后端使用 Go (mygo 框架，无 cgo，使用 pure Go 的 `modernc.org/sqlite`)；前端使用 React + TypeScript + Tailwind CSS + Vite。
+- **Tech Stack**: 后端使用 Go (mygo 框架，无 cgo，使用 pure Go 的 `modernc.org/sqlite`)；前端使用 React + TypeScript + Tailwind CSS + Vite，核心框架集成 TanStack 家族（Table、Query、Virtual）与 TipTap 2。
 - **Compatibility**: 跨主流操作系统 (Linux GTK3, macOS, Windows 10/11)。
 - **Network**: 完全离线优先，网络断开时不影响任何读写操作，恢复网络后自动增量同步。
 
@@ -55,6 +55,8 @@
 | 首期同步协议以标准 WebDAV 为主 | 兼容坚果云、Nextcloud、自建 WebDAV 等主流私有云，且可抽象 StorageProvider 接口未来对接 GitHub | — Pending |
 | 前端栈采用 React + Tailwind + Vite | 生态最成熟，富文本编辑器与 UI 组件库沉淀丰富，利于高质量交互快速交付 | — Pending |
 | 附件独立存放于 assets 目录 | 避免富文本 JSON/数据库体积膨胀，保持同步切片轻量 | — Pending |
+| 前端路线明确选用 Web (React) 坚决弃用 Go Native UI | Notion 级 Block 编辑、富文本排版、选区与复杂 CJK IME 输入法在 Go Native 缺乏成熟底层支持，自研成本极高；MyGo 原生系统 Webview 仅需 50-70MB 内存，兼顾高性能与完整现代生态 | — Pending |
+| 前端核心集成 TanStack (Table / Query / Virtual) | 无头多维表格状态机（TanStack Table）与虚拟滚动（Virtual）原生支撑 Notion Database 视图；TanStack Query 配合 MyGo 事件总线实现毫秒级响应式缓存与自动失效重拉 | — Pending |
 
 ## Evolution
 
