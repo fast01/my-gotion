@@ -17,6 +17,7 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
 ## Phase Details
 
 ### Phase 1: 桌面骨架与方案4存储底座
+
 **Goal**: 搭建 MyGo 桌面框架与 Vite+React 前端工程骨架，建立零 cgo 编译环境；实现方案4文件持久化（原子写入）与 SQLite WAL 投影索引层（`pages_index` 拓扑树），交付基础页面树管理。
 **Mode:** mvp
 **Depends on**: Nothing (first phase)
@@ -26,13 +27,18 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
   2. 新建、重命名、删除页面均以原子方式写入独立 JSON 文件（`data/pages/<id>.json`），并同步投影至本地 SQLite `cache.db`。
   3. 侧边栏可浏览无限递归层级页面树，并支持明亮/暗黑/跟随系统主题切换。
   4. 触发“重建索引”可从磁盘独立 JSON 文件完整还原 SQLite 投影数据，保证容灾可靠性。
+
 **Plans**: 2 plans
 
 Plans:
+**Wave 1**
 - [ ] 01-01: 搭建 MyGo 桌面基础框架、Vite + React 19 + Tailwind CSS v4 模板与 Go ↔ TS 类型生成，配置 TanStack Query 响应式缓存桥接。
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 01-02: 实现方案4存储引擎（原子 JSON 读写器、SQLite 投影索引器、页面树 CRUD RPC 与侧边栏 UI）。
 
 ### Phase 2: Block 块级富文本编辑引擎
+
 **Goal**: 基于 TipTap 2 搭建 ProseMirror 无头块级富文本编辑环境，交付标准 Block 套件、Notion 级 Slash 指令菜单与块手柄拖拽重排。
 **Mode:** mvp
 **Depends on**: Phase 1
@@ -42,6 +48,7 @@ Plans:
   2. 用户输入 `/` 可弹出模糊搜索指令面板并可通过键盘上下键及 Enter 快速插入目标 Block。
   3. 用户悬浮任意 Block 左侧显示 6 点操作手柄（`:::`），支持拖拽调整上下顺序及呼出删除/转换菜单。
   4. 中文输入法（IME）输入流畅，无跳字、断字或未保存丢失问题，编辑内容自动防抖持久化至当前页面 JSON。
+
 **Plans**: 2 plans
 
 Plans:
@@ -49,6 +56,7 @@ Plans:
 - [ ] 02-02: 实现 Notion 交互质感（`/` 指令弹窗、6点手柄悬浮与指针拖拽重排、IME 保护与防抖保存）。
 
 ### Phase 3: 工作区组织、本地资产与全文检索
+
 **Goal**: 实现侧边栏页面拖拽排序与嵌套结构重组，建立 `data/assets/` 独立附件存储与本地流式协议，集成基于 SQLite FTS5 的全局毫秒级快速检索。
 **Mode:** mvp
 **Depends on**: Phase 2
@@ -57,6 +65,7 @@ Plans:
   1. 用户可在侧边栏自由拖拽调整页面顺序与层级树状嵌套，更新自动同步至 JSON 结构与 SQLite 索引。
   2. 用户可在文档中插入本地图片，图片自动哈希化存入 `data/assets/` 并以独立流式协议正常渲染。
   3. 用户按下 `Cmd+K` 或 `Ctrl+P` 唤出全局检索框，输入关键词即可在 50ms 内搜出包含该关键词的所有页面标题与 Block 正文段落并点击直达。
+
 **Plans**: 2 plans
 
 Plans:
@@ -64,6 +73,7 @@ Plans:
 - [ ] 03-02: SQLite FTS5 全文搜索索引管道构建与 `Cmd+K` 快速检索弹窗 UI。
 
 ### Phase 4: V1 简易多维表格数据库
+
 **Goal**: 交付 Notion 风格的 Database Table 视图，支持文本、数字、单选、日期、复选框多字段类型，基于 SQLite 投影实现毫秒级排序与条件筛选，并支持行记录展开为独立子页面。
 **Mode:** mvp
 **Depends on**: Phase 3
@@ -73,6 +83,7 @@ Plans:
   2. 用户可在表格中行内直接新增与编辑记录，数据持久化于 `data/databases/<id>.json` 并投射至 SQLite。
   3. 用户可点击表头进行升降序排序，以及添加复合条件进行即时行级过滤。
   4. 用户可将任意一行记录作为独立子页面打开，在其中使用完整的 Block 编辑器编写详细内容。
+
 **Plans**: 2 plans
 
 Plans:
@@ -80,6 +91,7 @@ Plans:
 - [ ] 04-02: 表格排序、过滤算法对接与行记录作为独立子页面打开功能。
 
 ### Phase 5: WebDAV 增量同步与冲突隔离
+
 **Goal**: 集成 WebDAV 同步引擎，支持服务配置与鉴权测试，基于防抖队列与三元组增量比对实现文件自动与手动双向同步，并提供页面级冲突副本隔离与资产队列同步。
 **Mode:** mvp
 **Depends on**: Phase 4
@@ -90,6 +102,7 @@ Plans:
   3. 状态栏实时显示同步状态（已同步、同步中、离线、错误），网络断开时本地正常读写且无报错卡死。
   4. 两个设备离线各自编辑同一页面后同步，自动生成 `<id>.conflict-<device>-<timestamp>.json` 冲突副本，双方修改均完整保留无数据丢失。
   5. 图片等二进制附件通过独立通道增量同步至 WebDAV 的 `assets/` 目录，不阻塞普通 JSON 文档的快速同步。
+
 **Plans**: 2 plans
 
 Plans:
