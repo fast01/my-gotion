@@ -1,0 +1,38 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "桌面骨架与方案4存储底座",
+      "status": "pending"
+    },
+    {
+      "number": "2",
+      "name": "Block 块级富文本编辑引擎",
+      "status": "pending"
+    },
+    {
+      "number": "3",
+      "name": "工作区组织、本地资产与全文检索",
+      "status": "pending"
+    },
+    {
+      "number": "4",
+      "name": "V1 简易多维表格数据库",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "WebDAV 增量同步与冲突隔离",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd:progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 1 of 5 · 0% · executing"
+  },
+  "updated_at": "2026-10-16T16:16:07.456Z"
+}

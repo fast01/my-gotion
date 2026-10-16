@@ -1,0 +1,7 @@
+dist/
+build/
+.mygo/
+node_modules/
+data/
+cache.db*
+*.tmp
