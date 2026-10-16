@@ -6,7 +6,7 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
 
 ## Phases
 
-- [ ] **Phase 1: 桌面骨架与方案4存储底座** - 搭建 MyGo 桌面底座、IPC 桥接、方案4独立 JSON 存储与 SQLite WAL 投影索引层、无限页面树 CRUD 与主题。
+- [x] **Phase 1: 桌面骨架与方案4存储底座** - 搭建 MyGo 桌面底座、IPC 桥接、方案4独立 JSON 存储与 SQLite WAL 投影索引层、无限页面树 CRUD 与主题。 (completed 2026-10-17)
 - [ ] **Phase 2: Block 块级富文本编辑引擎** - 集成 TipTap 2 无头核心，交付核心 Block 套件、`/` 指令菜单、Block 悬浮手柄拖拽与 IME 防抖持久化。
 - [ ] **Phase 3: 工作区组织、本地资产与全文检索** - 页面树拖拽重构、`data/assets/` 附件流式协议、基于 SQLite FTS5 的 `Cmd+K` 全局秒级搜索。
 - [ ] **Phase 4: V1 简易多维表格数据库** - 多维表格 Table 视图组件、常用字段类型、基于 SQLite 的毫秒级排序与条件筛选、行记录展开独立页面。
@@ -28,14 +28,14 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
   3. 侧边栏可浏览无限递归层级页面树，并支持明亮/暗黑/跟随系统主题切换。
   4. 触发“重建索引”可从磁盘独立 JSON 文件完整还原 SQLite 投影数据，保证容灾可靠性。
 
-**Plans**: 2 plans
+**Plans**: 2/2 plans complete
 
 Plans:
 **Wave 1**
-- [ ] 01-01: 搭建 MyGo 桌面基础框架、Vite + React 19 + Tailwind CSS v4 模板与 Go ↔ TS 类型生成，配置 TanStack Query 响应式缓存桥接。
+- [x] 01-01: 搭建 MyGo 桌面基础框架、Vite + React 19 + Tailwind CSS v4 模板与 Go ↔ TS 类型生成，配置 TanStack Query 响应式缓存桥接。
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 01-02: 实现方案4存储引擎（原子 JSON 读写器、SQLite 投影索引器、页面树 CRUD RPC 与侧边栏 UI）。
+- [x] 01-02: 实现方案4存储引擎（原子 JSON 读写器、SQLite 投影索引器、页面树 CRUD RPC 与侧边栏 UI）。
 
 ### Phase 2: Block 块级富文本编辑引擎
 
@@ -118,7 +118,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. 桌面骨架与方案4存储底座 | 0/2 | Not started | - |
+| 1. 桌面骨架与方案4存储底座 | 2/2 | Complete    | 2026-10-17 |
 | 2. Block 块级富文本编辑引擎 | 0/2 | Not started | - |
 | 3. 工作区组织、本地资产与全文检索 | 0/2 | Not started | - |
 | 4. V1 简易多维表格数据库 | 0/2 | Not started | - |

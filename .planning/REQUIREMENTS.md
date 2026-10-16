@@ -9,10 +9,10 @@
 
 ### Core Foundation & Storage
 
-- [ ] **CORE-01**: User can launch the desktop application window with native styling and fast startup (<100ms) on Linux, macOS, and Windows.
-- [ ] **CORE-02**: System stores pages and databases as individual, human-inspectable JSON files in `data/pages/<id>.json` and `data/databases/<id>.json` using atomic writes.
-- [ ] **CORE-03**: System automatically indexes document metadata and block content into a local pure-Go SQLite database (`cache.db`) for high-speed projection queries.
-- [ ] **CORE-04**: User can trigger a "Rebuild Index" action to completely regenerate the SQLite cache from the disk JSON files in the event of cache corruption.
+- [x] **CORE-01**: User can launch the desktop application window with native styling and fast startup (<100ms) on Linux, macOS, and Windows.
+- [x] **CORE-02**: System stores pages and databases as individual, human-inspectable JSON files in `data/pages/<id>.json` and `data/databases/<id>.json` using atomic writes.
+- [x] **CORE-03**: System automatically indexes document metadata and block content into a local pure-Go SQLite database (`cache.db`) for high-speed projection queries.
+- [x] **CORE-04**: User can trigger a "Rebuild Index" action to completely regenerate the SQLite cache from the disk JSON files in the event of cache corruption.
 
 ### Document & Block Editor
 
@@ -29,11 +29,11 @@
 
 ### Workspace & Search
 
-- [ ] **WORK-01**: User can view a collapsible sidebar displaying an infinite recursive tree of pages in the workspace.
-- [ ] **WORK-02**: User can create new root pages and nested sub-pages, rename page titles, and delete pages.
+- [x] **WORK-01**: User can view a collapsible sidebar displaying an infinite recursive tree of pages in the workspace.
+- [x] **WORK-02**: User can create new root pages and nested sub-pages, rename page titles, and delete pages.
 - [ ] **WORK-03**: User can drag and drop pages in the sidebar to reorder them or nest them under other pages.
 - [ ] **WORK-04**: User can press `Cmd+K` / `Ctrl+P` to open a Quick Search dialog to perform instant full-text search across all page titles and block contents using SQLite FTS5.
-- [ ] **WORK-05**: User can switch between Light, Dark, and System color themes with consistent styling across sidebar, editor, and dialogs.
+- [x] **WORK-05**: User can switch between Light, Dark, and System color themes with consistent styling across sidebar, editor, and dialogs.
 
 ### Database Table
 
@@ -58,14 +58,17 @@
 ## v2 Requirements
 
 ### Advanced Editor & Linking
+
 - **EDIT-v2-01**: Bi-directional page linking (`[[Page Name]]`) with an automated backlinks section at the bottom of pages.
 - **EDIT-v2-02**: Math equation blocks ($$ and inline $) powered by KaTeX.
 
 ### Advanced Database
+
 - **DATA-v2-01**: Multi-view database support: Kanban Board, Calendar, and Gallery views.
 - **DATA-v2-02**: Calculated Rollup and Formula properties across related databases.
 
 ### Extended Storage & Export
+
 - **SYNC-v2-01**: Native GitHub repository storage provider backend (using GitHub Contents API or git commit/push).
 - **EXP-v2-01**: Markdown and HTML bulk export/import for complete data portability.
 
@@ -88,10 +91,10 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CORE-01 | Phase 1 | Pending |
-| CORE-02 | Phase 1 | Pending |
-| CORE-03 | Phase 1 | Pending |
-| CORE-04 | Phase 1 | Pending |
+| CORE-01 | Phase 1 | Complete |
+| CORE-02 | Phase 1 | Complete |
+| CORE-03 | Phase 1 | Complete |
+| CORE-04 | Phase 1 | Complete |
 | EDIT-01 | Phase 2 | Pending |
 | EDIT-02 | Phase 2 | Pending |
 | EDIT-03 | Phase 2 | Pending |
@@ -102,11 +105,11 @@ Which phases cover which requirements. Populated during roadmap creation.
 | EDIT-08 | Phase 2 | Pending |
 | EDIT-09 | Phase 3 | Pending |
 | EDIT-10 | Phase 2 | Pending |
-| WORK-01 | Phase 1 | Pending |
-| WORK-02 | Phase 1 | Pending |
+| WORK-01 | Phase 1 | Complete |
+| WORK-02 | Phase 1 | Complete |
 | WORK-03 | Phase 3 | Pending |
 | WORK-04 | Phase 3 | Pending |
-| WORK-05 | Phase 1 | Pending |
+| WORK-05 | Phase 1 | Complete |
 | DATA-01 | Phase 4 | Pending |
 | DATA-02 | Phase 4 | Pending |
 | DATA-03 | Phase 4 | Pending |
