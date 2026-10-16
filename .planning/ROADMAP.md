@@ -52,7 +52,10 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
+**Wave 1**
 - [ ] 02-01: 集成 TipTap 编辑器内核与核心 Block 扩展组件（段落、标题、列表、代码高亮、Callout、行内格式）。
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 02-02: 实现 Notion 交互质感（`/` 指令弹窗、6点手柄悬浮与指针拖拽重排、IME 保护与防抖保存）。
 
 ### Phase 3: 工作区组织、本地资产与全文检索
