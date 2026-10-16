@@ -2,27 +2,26 @@ package main
 
 import (
 	"log"
+	"path/filepath"
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"my-gotion/internal/storage"
 )
 
 // AppService handles application-level metadata and health checks.
 type AppService struct{}
 
-// Ping returns pong confirmation for IPC verification.
 func (AppService) Ping() string {
 	return "pong"
 }
 
-// SystemInfo provides host OS environment details.
 type SystemInfo struct {
 	OS        string `json:"os"`
 	Arch      string `json:"arch"`
 	GoVersion string `json:"goVersion"`
 }
 
-// Info returns host OS environment details.
 func (AppService) Info() SystemInfo {
 	return SystemInfo{
 		OS:        runtime.GOOS,
@@ -32,7 +31,18 @@ func (AppService) Info() SystemInfo {
 }
 
 func main() {
+	dataDir := "data"
+	pagesDir := filepath.Join(dataDir, "pages")
+	dbPath := filepath.Join(dataDir, "cache.db")
+
+	workspaceSvc, err := storage.NewWorkspaceService(pagesDir, dbPath)
+	if err != nil {
+		log.Fatalf("failed to initialize workspace service: %v", err)
+	}
+	defer workspaceSvc.Close()
+
 	mygo.Bind(AppService{})
+	mygo.Bind(workspaceSvc)
 
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
