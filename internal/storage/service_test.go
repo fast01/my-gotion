@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	syncpkg "my-gotion/internal/sync"
 )
 
 func TestWorkspaceService(t *testing.T) {
@@ -203,5 +205,27 @@ func TestWorkspaceService(t *testing.T) {
 	dbsAfterDelete, err := svc.ListDatabases()
 	if err != nil || len(dbsAfterDelete) != 0 {
 		t.Fatalf("expected 0 databases after delete, got %d", len(dbsAfterDelete))
+	}
+
+	// 9. Test Sync Configuration and Status
+	syncCfg, err := svc.GetSyncConfig()
+	if err != nil {
+		t.Fatalf("GetSyncConfig failed: %v", err)
+	}
+	syncCfg.URL = "http://127.0.0.1:18492"
+	syncCfg.Username = "tester"
+	syncCfg.Password = "secret"
+	syncCfg.Enabled = true
+	if err := svc.SaveSyncConfig(syncCfg); err != nil {
+		t.Fatalf("SaveSyncConfig failed: %v", err)
+	}
+	reloadedSyncCfg, err := svc.GetSyncConfig()
+	if err != nil || reloadedSyncCfg.Username != "tester" {
+		t.Fatalf("GetSyncConfig reloaded mismatch: %+v", reloadedSyncCfg)
+	}
+
+	syncStatus := svc.GetSyncStatus()
+	if syncStatus.State != syncpkg.StateSynced {
+		t.Errorf("expected initial sync status StateSynced, got %s", syncStatus.State)
 	}
 }

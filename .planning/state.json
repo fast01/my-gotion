@@ -26,13 +26,13 @@
     {
       "number": "5",
       "name": "WebDAV 增量同步与冲突隔离",
-      "status": "pending"
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd:progress --next",
-    "label": "Advance to the next step (plan phase 5)",
-    "reason": "Phase 5 of 5 — needs a plan"
+    "command": "/gsd:new-milestone",
+    "label": "Start a new milestone",
+    "reason": "All phases complete — start a new milestone"
   },
-  "updated_at": "2026-10-17T01:26:16.926Z"
+  "updated_at": "2026-10-17T01:41:39.301Z"
 }

@@ -10,7 +10,7 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
 - [x] **Phase 2: Block 块级富文本编辑引擎** - 集成 TipTap 2 无头核心，交付核心 Block 套件、`/` 指令菜单、Block 悬浮手柄拖拽与 IME 防抖持久化。 (completed 2026-10-17)
 - [x] **Phase 3: 工作区组织、本地资产与全文检索** - 页面树拖拽重构、`data/assets/` 附件流式协议、基于 SQLite FTS5 的 `Cmd+K` 全局秒级搜索。 (completed 2026-10-17)
 - [x] **Phase 4: V1 简易多维表格数据库** - 多维表格 Table 视图组件、常用字段类型、基于 SQLite 的毫秒级排序与条件筛选、行记录展开独立页面。 (completed 2026-10-17)
-- [ ] **Phase 5: WebDAV 增量同步与冲突隔离** - WebDAV 服务配置自测、防抖自动增量同步、双优先级资产同步、页面级冲突副本隔离机制。
+- [x] **Phase 5: WebDAV 增量同步与冲突隔离** - WebDAV 服务配置自测、防抖自动增量同步、双优先级资产同步、页面级冲突副本隔离机制。 (completed 2026-10-17)
 
 ---
 
@@ -106,11 +106,11 @@ Plans:
   4. 两个设备离线各自编辑同一页面后同步，自动生成 `<id>.conflict-<device>-<timestamp>.json` 冲突副本，双方修改均完整保留无数据丢失。
   5. 图片等二进制附件通过独立通道增量同步至 WebDAV 的 `assets/` 目录，不阻塞普通 JSON 文档的快速同步。
 
-**Plans**: 2 plans
+**Plans**: 2/2 plans complete
 
 Plans:
-- [ ] 05-01: 基于 `gowebdav` 构建 WebDAV 客户端引擎、配置管理界面与连通性自测。
-- [ ] 05-02: 增量比对与自动防抖同步器、冲突副本隔离机制、双优先级资产同步队列与状态徽标。
+- [x] 05-01: 基于 `gowebdav` 构建 WebDAV 客户端引擎、配置管理界面与连通性自测。
+- [x] 05-02: 增量比对与自动防抖同步器、冲突副本隔离机制、双优先级资产同步队列与状态徽标。
 
 ---
 
@@ -125,4 +125,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 2. Block 块级富文本编辑引擎 | 2/2 | Complete    | 2026-10-17 |
 | 3. 工作区组织、本地资产与全文检索 | 2/2 | Complete    | 2026-10-17 |
 | 4. V1 简易多维表格数据库 | 2/2 | Complete    | 2026-10-17 |
-| 5. WebDAV 增量同步与冲突隔离 | 0/2 | Not started | - |
+| 5. WebDAV 增量同步与冲突隔离 | 2/2 | Complete    | 2026-10-17 |

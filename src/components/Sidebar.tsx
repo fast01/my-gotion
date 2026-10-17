@@ -10,23 +10,27 @@ import {
   PanelLeftClose,
   PanelLeft,
   Table2,
+  Settings,
 } from "lucide-react";
 import { WorkspaceService, events, type PageNode, type DatabaseDoc } from "../mygo";
 import { usePageTree, useWorkspaceMutations } from "../hooks/useWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "./ThemeToggle";
+import { SyncStatusBadge } from "./sync/SyncStatusBadge";
 
 interface SidebarProps {
   selectedPageId: string | null;
   selectedDatabaseId?: string | null;
   onSelectPage: (id: string) => void;
   onSelectDatabase?: (id: string) => void;
+  onOpenSettings?: () => void;
 }
 export function Sidebar({
   selectedPageId,
   selectedDatabaseId,
   onSelectPage,
   onSelectDatabase,
+  onOpenSettings,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const queryClient = useQueryClient();
@@ -171,9 +175,19 @@ export function Sidebar({
       </div>
 
       {/* Footer Settings & Theme */}
-      <div className="p-3 border-t border-[var(--border)] flex items-center justify-between">
-        <div className="text-[11px] text-[var(--muted)] truncate">MyGo Desktop (Local)</div>
-        <ThemeToggle />
+      <div className="p-2.5 border-t border-[var(--border)] flex items-center justify-between gap-1">
+        <SyncStatusBadge onClick={onOpenSettings} />
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+            title="Sync & Storage Settings"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
+          <ThemeToggle />
+        </div>
       </div>
     </aside>
   );

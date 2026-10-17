@@ -21,7 +21,7 @@ covered_files:
   - src/components/editor/suggestion.ts
   - src/hooks/useAutoSave.ts
   - src/mygo.ts
-covered_digest: "v3:sha256:45bc13a3ae66d8e90e72c811e598a1e7f2bd2578cab0b7f543626b4ee77ec874"
+covered_digest: "v3:sha256:c92e2277c7dc79d625fac9fe0c50e6be5fcabe5d6af319b96fd4ee8deb7e2cdd"
 behavior_unverified: 0
 ---
 

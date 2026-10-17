@@ -12,6 +12,7 @@ import (
 	"my-gotion/internal/storage/fs"
 	"my-gotion/internal/storage/index"
 	"my-gotion/internal/storage/server"
+	"my-gotion/internal/sync"
 )
 
 // TreeUpdated event broadcast when page hierarchy or titles change.
@@ -23,13 +24,18 @@ var PageUpdated = mygo.NewEvent[string]("page_updated")
 // DatabaseUpdated event broadcast when database schema or rows change.
 var DatabaseUpdated = mygo.NewEvent[string]("database_updated")
 
+// SyncStatusChanged event broadcast when sync state changes.
+var SyncStatusChanged = mygo.NewEvent[sync.SyncStatus]("sync_status_changed")
+
 // WorkspaceService is exposed to the frontend via mygo.Bind.
 type WorkspaceService struct {
-	store       *fs.PageStore
-	index       *index.SQLiteIndex
-	assetStore  *fs.AssetStore
-	assetServer *server.AssetServer
-	dbStore     *fs.DatabaseStore
+	store           *fs.PageStore
+	index           *index.SQLiteIndex
+	assetStore      *fs.AssetStore
+	assetServer     *server.AssetServer
+	dbStore         *fs.DatabaseStore
+	syncEngine      *sync.SyncEngine
+	syncConfigStore *sync.ConfigStore
 }
 
 func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
@@ -57,14 +63,21 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 		return nil, fmt.Errorf("failed to init database store: %w", err)
 	}
 
+	syncConfigStore := sync.NewConfigStore(baseDir)
+	syncEngine := sync.NewSyncEngine(baseDir, syncConfigStore)
+	syncEngine.SetStatusCallback(func(status sync.SyncStatus) {
+		_ = SyncStatusChanged.Broadcast(status)
+	})
+
 	svc := &WorkspaceService{
-		store:       store,
-		index:       idx,
+		store:           store,
+		index:           idx,
 		assetStore:  assetStore,
 		assetServer: assetServer,
 		dbStore:     dbStore,
+		syncEngine:      syncEngine,
+		syncConfigStore: syncConfigStore,
 	}
-
 	// Hydrate databases index
 	dbs, _ := dbStore.ListDatabases()
 	for _, d := range dbs {
@@ -432,4 +445,33 @@ func (s *WorkspaceService) DeleteDatabaseRow(databaseID, rowID string) error {
 // GetDatabaseRows retrieves all rows for a database with sorting.
 func (s *WorkspaceService) GetDatabaseRows(databaseID string, sortCol string, sortAsc bool) ([]fs.DatabaseRow, error) {
 	return s.index.GetDatabaseRows(databaseID, sortCol, sortAsc)
+}
+
+// GetSyncConfig loads the WebDAV sync configuration.
+func (s *WorkspaceService) GetSyncConfig() (sync.SyncConfig, error) {
+	return s.syncConfigStore.Load()
+}
+
+// SaveSyncConfig saves the WebDAV sync configuration.
+func (s *WorkspaceService) SaveSyncConfig(cfg sync.SyncConfig) error {
+	return s.syncConfigStore.Save(cfg)
+}
+
+// TestSyncConnection checks WebDAV credentials and returns latency in milliseconds.
+func (s *WorkspaceService) TestSyncConnection(cfg sync.SyncConfig) (int64, error) {
+	duration, err := s.syncEngine.TestConnection(cfg)
+	if err != nil {
+		return 0, err
+	}
+	return duration.Milliseconds(), nil
+}
+
+// TriggerSync initiates immediate synchronization.
+func (s *WorkspaceService) TriggerSync() error {
+	return s.syncEngine.SyncNow()
+}
+
+// GetSyncStatus returns the current sync status.
+func (s *WorkspaceService) GetSyncStatus() sync.SyncStatus {
+	return s.syncEngine.GetStatus()
 }

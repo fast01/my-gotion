@@ -46,12 +46,12 @@
 
 ### Sync & Assets
 
-- [ ] **SYNC-01**: User can configure WebDAV connection parameters (Server URL, Username, Password/Token) and run a connection test.
-- [ ] **SYNC-02**: System performs debounced auto-synchronization (3–5 seconds after local edit) to upload modified JSON files and assets to WebDAV.
-- [ ] **SYNC-03**: User can click a manual "Sync Now" button in the status bar to immediately pull remote updates and push local changes.
-- [ ] **SYNC-04**: User can view the current sync status in the application header/status bar (`Synced`, `Syncing`, `Offline`, `Error`).
-- [ ] **SYNC-05**: System detects concurrent multi-device conflicting edits and forks the remote version into `<id>.conflict-<device>-<timestamp>.json` without destroying local edits.
-- [ ] **SYNC-06**: System synchronizes binary attachments in `data/assets/` via a dedicated queue with content-hash deduplication.
+- [x] **SYNC-01**: User can configure WebDAV connection parameters (Server URL, Username, Password/Token) and run a connection test.
+- [x] **SYNC-02**: System performs debounced auto-synchronization (3–5 seconds after local edit) to upload modified JSON files and assets to WebDAV.
+- [x] **SYNC-03**: User can click a manual "Sync Now" button in the status bar to immediately pull remote updates and push local changes.
+- [x] **SYNC-04**: User can view the current sync status in the application header/status bar (`Synced`, `Syncing`, `Offline`, `Error`).
+- [x] **SYNC-05**: System detects concurrent multi-device conflicting edits and forks the remote version into `<id>.conflict-<device>-<timestamp>.json` without destroying local edits.
+- [x] **SYNC-06**: System synchronizes binary attachments in `data/assets/` via a dedicated queue with content-hash deduplication.
 
 ---
 
@@ -116,12 +116,12 @@ Which phases cover which requirements. Populated during roadmap creation.
 | DATA-04 | Phase 4 | Complete |
 | DATA-05 | Phase 4 | Complete |
 | DATA-06 | Phase 4 | Complete |
-| SYNC-01 | Phase 5 | Pending |
-| SYNC-02 | Phase 5 | Pending |
-| SYNC-03 | Phase 5 | Pending |
-| SYNC-04 | Phase 5 | Pending |
-| SYNC-05 | Phase 5 | Pending |
-| SYNC-06 | Phase 5 | Pending |
+| SYNC-01 | Phase 5 | Complete |
+| SYNC-02 | Phase 5 | Complete |
+| SYNC-03 | Phase 5 | Complete |
+| SYNC-04 | Phase 5 | Complete |
+| SYNC-05 | Phase 5 | Complete |
+| SYNC-06 | Phase 5 | Complete |
 
 **Coverage:**
 - v1 requirements: 31 total

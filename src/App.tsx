@@ -6,6 +6,7 @@ import { Editor } from "./components/editor/Editor";
 import { QuickSearchModal } from "./components/search/QuickSearchModal";
 import { DatabaseView } from "./components/database/DatabaseView";
 import { RowDetailPage } from "./components/database/RowDetailPage";
+import { SyncSettingsModal } from "./components/sync/SyncSettingsModal";
 import { useWorkspaceMutations } from "./hooks/useWorkspace";
 import { Activity, Search } from "lucide-react";
 
@@ -14,7 +15,7 @@ export function App() {
   const [selectedDatabaseId, setSelectedDatabaseId] = useState<string | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { renamePage } = useWorkspaceMutations();
 
   const { data: ping } = useQuery({
@@ -72,6 +73,7 @@ export function App() {
         selectedDatabaseId={selectedDatabaseId}
         onSelectPage={handleSelectPage}
         onSelectDatabase={handleSelectDatabase}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <div className="flex flex-col flex-1 min-w-0">
@@ -174,6 +176,11 @@ export function App() {
         open={searchOpen}
         onOpenChange={setSearchOpen}
         onSelectPage={handleSelectPage}
+      />
+
+      <SyncSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
       />
     </div>
   );

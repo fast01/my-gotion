@@ -67,6 +67,22 @@ export interface SelectOption {
   color: string;
 }
 
+export interface SyncConfig {
+  url: string;
+  username: string;
+  password: string;
+  remotePath: string;
+  enabled: boolean;
+}
+
+export type SyncState = string;
+
+export interface SyncStatus {
+  state: SyncState;
+  message: string;
+  lastSyncTime: number;
+}
+
 export interface SystemInfo {
   os: string;
   arch: string;
@@ -135,6 +151,14 @@ export const WorkspaceService = {
   getPageTree(): Promise<PageNode[]> {
     return call("WorkspaceService.GetPageTree");
   },
+  /** GetSyncConfig loads the WebDAV sync configuration. */
+  getSyncConfig(): Promise<SyncConfig> {
+    return call("WorkspaceService.GetSyncConfig");
+  },
+  /** GetSyncStatus returns the current sync status. */
+  getSyncStatus(): Promise<SyncStatus> {
+    return call("WorkspaceService.GetSyncStatus");
+  },
   /** ListDatabases returns all databases. */
   listDatabases(): Promise<DatabaseDoc[]> {
     return call("WorkspaceService.ListDatabases");
@@ -155,9 +179,21 @@ export const WorkspaceService = {
   savePageContent(id: string, blocks: unknown): Promise<void> {
     return call("WorkspaceService.SavePageContent", id, blocks);
   },
+  /** SaveSyncConfig saves the WebDAV sync configuration. */
+  saveSyncConfig(cfg: SyncConfig): Promise<void> {
+    return call("WorkspaceService.SaveSyncConfig", cfg);
+  },
   /** SearchPages searches page titles and contents via SQLite FTS5. */
   searchPages(query: string): Promise<SearchResult[]> {
     return call("WorkspaceService.SearchPages", query);
+  },
+  /** TestSyncConnection checks WebDAV credentials and returns latency in milliseconds. */
+  testSyncConnection(cfg: SyncConfig): Promise<number> {
+    return call("WorkspaceService.TestSyncConnection", cfg);
+  },
+  /** TriggerSync initiates immediate synchronization. */
+  triggerSync(): Promise<void> {
+    return call("WorkspaceService.TriggerSync");
   },
   /** UpdateDatabaseColumns updates the schema columns of a database. */
   updateDatabaseColumns(id: string, columns: ColumnDef[]): Promise<void> {
@@ -183,4 +219,6 @@ export const events = {
   pageUpdated: event<string>("page_updated"),
   /** DatabaseUpdated event broadcast when database schema or rows change. */
   databaseUpdated: event<string>("database_updated"),
+  /** SyncStatusChanged event broadcast when sync state changes. */
+  syncStatusChanged: event<SyncStatus>("sync_status_changed"),
 } as const;
