@@ -8,29 +8,34 @@
 
 离线可用、数据自主可控的块级文档与数据库体验，结合零冲突风险的 WebDAV 文件级无缝增量同步。
 
+## Current Milestone: v1.1 能力补齐
+
+**Goal:** 在已稳定的方案 4 基线上，补齐 Notion 克隆最常用的生产力能力：数据可携带、数据库多视图、进阶编辑块与组织效率。
+
+**Target features:**
+- 数据便携与备份：页面树 Markdown/HTML 导出、Markdown 导入为块、整库 zip 备份与恢复
+- 数据库进阶视图：看板（按 Select 分组）、日历（按 Date）、画廊（卡片），每库多视图与视图内筛选/排序持久化
+- 编辑器进阶块：嵌入/书签/PDF/音视频、目录（TOC）、分栏、同步块、@提及、公式（KaTeX）、Mermaid
+- 组织效率：页面模板、收藏、最近访问、多工作区切换
+
 ## Requirements
 
 ### Validated
 
-(None yet — ship to validate)
+- v1.0 Core Release（2026-10-17）：MyGo 桌面骨架、原生 Block 编辑引擎与 Slash 菜单、无限层级页面树、方案 4 存储（JSON SSOT + SQLite 投影）、基础 Table 视图、WebDAV 增量同步与冲突副本
+- 基线修复（2026-10-17，`5c0ee26`，不在 v1.0 归档指标内）：行属性落盘与索引重建、同步三方比对与可恢复删除传播、回收站、页面图标/封面、`[[双链]]`与反向链接、数据库排序/筛选/列管理、表格与折叠块、Toast 与冲突提示
 
 ### Active
 
-- [ ] 基于 MyGo (Go + Webview) 与 React + Tailwind + Vite 搭建跨平台桌面骨架
-- [ ] 原生 Block 树编辑引擎（支持段落、各级标题、代办列表、无序/有序列表、代码块、引用块、分割线）
-- [ ] 类似 Notion 的 Slash 快捷指令菜单 (`/`) 与块级拖拽重排交互
-- [ ] 无限层级工作区页面树（创建、重命名、拖拽嵌套、删除、持久化）
-- [ ] 方案4存储架构：页面独立 JSON 持久化（Block 结构）+ 本地 SQLite 投影索引器（支持秒级检索与关系查询）
-- [ ] 基础 Table 多维表格视图（支持添加列属性：文本、单选、日期、复选框，行级数据录入与排序）
-- [ ] WebDAV 同步引擎（配置服务端 URL、用户名、密码/Token，连通性测试）
-- [ ] 增量文件同步（自动防抖同步 + 手动触发，支持状态指示：同步中/已同步/离线/错误）
-- [ ] 独立本地资源管理（图片与文件附件存放于本地 assets 目录，并同步至 WebDAV 对应目录）
-- [ ] 模块化 StorageProvider 接口设计，保障未来无缝扩展 GitHub 等其他同步后端
+- [ ] 数据便携与备份：页面树 Markdown/HTML 导出、Markdown 导入为块、整库 zip 备份与恢复
+- [ ] 数据库进阶视图：看板、日历、画廊，多视图保存与筛选/排序持久化
+- [ ] 编辑器进阶块：嵌入/书签/PDF/音视频、目录、分栏、同步块、@提及、公式、Mermaid
+- [ ] 组织效率：页面模板、收藏、最近访问、多工作区切换
 
 ### Out of Scope
 
 - 实时多光标多人协同（如在线多人协同房间）— 优先满足个人跨设备异步离线使用，降低服务器依赖
-- 复杂 Database 高级计算（如 Rollup、Formula 公式引擎、Board/Timeline/Calendar 视图）— 首期聚焦核心 Table 视图，后续阶段演进
+- 复杂 Database 高级计算（Rollup、Formula 公式引擎、Relation 关联属性）— 牵涉索引与求值模型，留待独立里程碑
 - 强制在线账号系统 — 保持纯本地运行，不绑定任何专属云端服务
 - 嵌入式 Git 裸仓库同步 — 避免非程序员用户的 Git 冲突心智负担与 WebDAV 对象损坏风险
 
@@ -76,4 +81,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-15 after initialization*
+*Last updated: 2026-10-17 after starting milestone v1.1*
