@@ -1,13 +1,14 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppService, WorkspaceService } from "./mygo";
 import { Sidebar } from "./components/Sidebar";
 import { Editor } from "./components/editor/Editor";
+import { QuickSearchModal } from "./components/search/QuickSearchModal";
 import { useWorkspaceMutations } from "./hooks/useWorkspace";
-import { Activity } from "lucide-react";
-
+import { Activity, Search } from "lucide-react";
 export function App() {
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const { renamePage } = useWorkspaceMutations();
   const { data: ping } = useQuery({
     queryKey: ["app", "ping"],
@@ -19,6 +20,18 @@ export function App() {
     queryFn: () => (selectedPageId ? WorkspaceService.getPage(selectedPageId) : null),
     enabled: !!selectedPageId,
   });
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "p")) {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)] font-sans">
@@ -37,6 +50,16 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => setSearchOpen(true)}
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--sidebar-hover)] border border-[var(--border)] cursor-pointer"
+              title="Quick Search (Cmd+K or Ctrl+P)"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Search...</span>
+              <kbd className="text-[10px] bg-black/5 dark:bg-white/10 px-1 py-0.5 rounded ml-1 font-mono">⌘K</kbd>
+            </button>
+
             <div className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
               <Activity className="w-3.5 h-3.5 text-emerald-500" />
               <span>Go IPC: {ping ?? "ok"}</span>
@@ -76,6 +99,12 @@ export function App() {
           )}
         </main>
       </div>
+
+      <QuickSearchModal
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        onSelectPage={(id) => setSelectedPageId(id)}
+      />
     </div>
   );
 }

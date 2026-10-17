@@ -37,11 +37,15 @@ export function useWorkspaceMutations() {
     mutationFn: (id: string) => WorkspaceService.deletePage(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pageTree"] }),
   });
-
+  const movePage = useMutation({
+    mutationFn: ({ id, newParentId, newSortOrder }: { id: string; newParentId: string; newSortOrder: number }) =>
+      WorkspaceService.movePage(id, newParentId, newSortOrder),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pageTree"] }),
+  });
   const rebuildIndex = useMutation({
     mutationFn: () => WorkspaceService.rebuildIndex(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pageTree"] }),
   });
 
-  return { createPage, renamePage, deletePage, rebuildIndex };
+  return { createPage, renamePage, deletePage, movePage, rebuildIndex };
 }

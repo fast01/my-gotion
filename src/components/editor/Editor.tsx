@@ -5,7 +5,8 @@ import { getEditorExtensions } from "./extensions";
 import { createSlashSuggestionExtension, SuggestionState } from "./suggestion";
 import { SlashCommandMenu, CommandItem } from "./SlashCommandMenu";
 import { BlockHandle } from "./BlockHandle";
-import { useAutoSave, SaveStatus } from "../../hooks/useAutoSave";
+import { WorkspaceService } from "../../mygo";
+import { useAutoSave } from "../../hooks/useAutoSave";
 import { Check, Loader2, AlertCircle } from "lucide-react";
 import "./editor.css";
 
@@ -64,7 +65,52 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
       attributes: {
         class: "prose dark:prose-invert max-w-none focus:outline-none min-h-[300px] text-sm",
       },
+      handlePaste: (view, event) => {
+        const files = event.clipboardData?.files;
+        if (files && files.length > 0) {
+          const file = files[0];
+          const imageNode = view.state.schema.nodes.image;
+          if (file && file.type.startsWith("image/") && imageNode) {
+            const reader = new FileReader();
+            reader.onload = async () => {
+              const base64 = reader.result as string;
+              try {
+                const url = await WorkspaceService.uploadAsset(file.name || "pasted.png", base64);
+                view.dispatch(view.state.tr.replaceSelectionWith(imageNode.create({ src: url })));
+              } catch (err) {
+                console.error("Failed to upload pasted image:", err);
+              }
+            };
+            reader.readAsDataURL(file);
+            return true;
+          }
+        }
+        return false;
+      },
       handleDrop: (view, event) => {
+        const files = event.dataTransfer?.files;
+        if (files && files.length > 0) {
+          const file = files[0];
+          const imageNode = view.state.schema.nodes.image;
+          if (file && file.type.startsWith("image/") && imageNode) {
+            const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY });
+            if (!coordinates) return false;
+            const reader = new FileReader();
+            reader.onload = async () => {
+              const base64 = reader.result as string;
+              try {
+                const url = await WorkspaceService.uploadAsset(file.name || "dropped.png", base64);
+                const node = imageNode.create({ src: url });
+                view.dispatch(view.state.tr.insert(coordinates.pos, node));
+              } catch (err) {
+                console.error("Failed to upload dropped image:", err);
+              }
+            };
+            reader.readAsDataURL(file);
+            return true;
+          }
+        }
+
         const data = event.dataTransfer?.getData("text/plain");
         if (!data || !data.includes(",")) return false;
 

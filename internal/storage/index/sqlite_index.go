@@ -2,9 +2,12 @@ package index
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 	"my-gotion/internal/storage/fs"
@@ -20,6 +23,13 @@ type PageNode struct {
 	Children  []*PageNode `json:"children"`
 	CreatedAt int64       `json:"createdAt"`
 	UpdatedAt int64       `json:"updatedAt"`
+}
+
+// SearchResult represents a matching page from FTS5.
+type SearchResult struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Snippet string `json:"snippet"`
 }
 
 // SQLiteIndex manages projection caching in cache.db.
@@ -64,6 +74,13 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		updated_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS idx_pages_parent ON pages_index(parent_id);
+
+	CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
+		id UNINDEXED,
+		title,
+		content,
+		tokenize = 'unicode61'
+	);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
@@ -101,6 +118,116 @@ func (idx *SQLiteIndex) UpsertPage(p fs.PageDoc) error {
 func (idx *SQLiteIndex) DeletePage(id string) error {
 	_, err := idx.db.Exec("DELETE FROM pages_index WHERE id = ?", id)
 	return err
+}
+
+// MovePage updates parent_id and sort_order of a page.
+func (idx *SQLiteIndex) MovePage(id, newParentID string, newSortOrder float64) error {
+	var parentVal sql.NullString
+	if newParentID != "" {
+		parentVal = sql.NullString{String: newParentID, Valid: true}
+	}
+	_, err := idx.db.Exec(`
+		UPDATE pages_index
+		SET parent_id = ?, sort_order = ?, updated_at = ?
+		WHERE id = ?
+	`, parentVal, newSortOrder, time.Now().UnixMilli(), id)
+	return err
+}
+
+// UpsertFTS updates the FTS5 search index for a page.
+func (idx *SQLiteIndex) UpsertFTS(id, title, content string) error {
+	_, _ = idx.db.Exec("DELETE FROM pages_fts WHERE id = ?", id)
+	_, err := idx.db.Exec("INSERT INTO pages_fts (id, title, content) VALUES (?, ?, ?)", id, title, content)
+	return err
+}
+
+// DeleteFTS removes a page from the FTS5 search index.
+func (idx *SQLiteIndex) DeleteFTS(id string) error {
+	_, err := idx.db.Exec("DELETE FROM pages_fts WHERE id = ?", id)
+	return err
+}
+
+// SearchPages executes a full-text search query across page titles and contents.
+func (idx *SQLiteIndex) SearchPages(rawQuery string) ([]SearchResult, error) {
+	clean := strings.TrimSpace(rawQuery)
+	if clean == "" {
+		return []SearchResult{}, nil
+	}
+
+	// Strip syntax characters that break FTS5
+	sanitized := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`"*()^:+-`, r) {
+			return ' '
+		}
+		return r
+	}, clean)
+	sanitized = strings.TrimSpace(sanitized)
+	if sanitized == "" {
+		return []SearchResult{}, nil
+	}
+
+	matchTerm := sanitized + "*"
+	rows, err := idx.db.Query(`
+		SELECT id, title, snippet(pages_fts, 2, '<mark>', '</mark>', '...', 20)
+		FROM pages_fts
+		WHERE pages_fts MATCH ?
+		ORDER BY bm25(pages_fts, 10.0, 1.0)
+		LIMIT 20
+	`, matchTerm)
+	if err != nil {
+		// Fallback to phrase search
+		rows, err = idx.db.Query(`
+			SELECT id, title, snippet(pages_fts, 2, '<mark>', '</mark>', '...', 20)
+			FROM pages_fts
+			WHERE pages_fts MATCH ?
+			LIMIT 20
+		`, `"`+sanitized+`"`)
+		if err != nil {
+			return nil, fmt.Errorf("fts query failed: %w", err)
+		}
+	}
+	defer rows.Close()
+
+	results := make([]SearchResult, 0)
+	for rows.Next() {
+		var res SearchResult
+		if err := rows.Scan(&res.ID, &res.Title, &res.Snippet); err != nil {
+			return nil, err
+		}
+		results = append(results, res)
+	}
+	return results, nil
+}
+
+// ExtractPlainText pulls plain text content from TipTap JSON blocks.
+func ExtractPlainText(blocks json.RawMessage) string {
+	if len(blocks) == 0 {
+		return ""
+	}
+	var data any
+	if err := json.Unmarshal(blocks, &data); err != nil {
+		return ""
+	}
+	var b strings.Builder
+	var walk func(v any)
+	walk = func(v any) {
+		switch val := v.(type) {
+		case map[string]any:
+			if t, ok := val["text"].(string); ok {
+				b.WriteString(t)
+				b.WriteString(" ")
+			}
+			for _, child := range val {
+				walk(child)
+			}
+		case []any:
+			for _, item := range val {
+				walk(item)
+			}
+		}
+	}
+	walk(data)
+	return strings.TrimSpace(b.String())
 }
 
 // GetPageTree returns all pages structured as a recursive tree.
@@ -159,9 +286,8 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc) error {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
-
-	if _, err := tx.Exec("DELETE FROM pages_index;"); err != nil {
-		return fmt.Errorf("failed to clear pages_index: %w", err)
+	if _, err := tx.Exec("DELETE FROM pages_index; DELETE FROM pages_fts;"); err != nil {
+		return fmt.Errorf("failed to clear indexes: %w", err)
 	}
 
 	stmt, err := tx.Prepare(`
@@ -173,9 +299,22 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc) error {
 	}
 	defer stmt.Close()
 
+	ftsStmt, err := tx.Prepare(`
+		INSERT INTO pages_fts (id, title, content)
+		VALUES (?, ?, ?);
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare fts insert: %w", err)
+	}
+	defer ftsStmt.Close()
+
 	for _, p := range pages {
 		if _, err := stmt.Exec(p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, p.CreatedAt, p.UpdatedAt); err != nil {
 			return fmt.Errorf("failed to insert page %s: %w", p.ID, err)
+		}
+		plainText := ExtractPlainText(p.Blocks)
+		if _, err := ftsStmt.Exec(p.ID, p.Title, plainText); err != nil {
+			return fmt.Errorf("failed to insert fts %s: %w", p.ID, err)
 		}
 	}
 

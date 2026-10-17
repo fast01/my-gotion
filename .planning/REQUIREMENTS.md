@@ -24,15 +24,15 @@
 - [x] **EDIT-06**: User can apply inline text formatting: Bold, Italic, Strikethrough, Inline Code, Link, and Text Highlight.
 - [x] **EDIT-07**: User can type `/` to open a fuzzy-searchable Slash Command menu to insert any block type using keyboard or mouse.
 - [x] **EDIT-08**: User can hover over any block to reveal a 6-dot drag handle (`:::`) to drag-and-drop reorder blocks.
-- [ ] **EDIT-09**: User can insert local images into documents, which are automatically copied into the local `data/assets/` directory and referenced via asset IDs.
+- [x] **EDIT-09**: User can insert local images into documents, which are automatically copied into the local `data/assets/` directory and referenced via asset IDs.
 - [x] **EDIT-10**: Editor preserves keystrokes during CJK IME composition without prematurely committing or jumping the caret.
 
 ### Workspace & Search
 
 - [x] **WORK-01**: User can view a collapsible sidebar displaying an infinite recursive tree of pages in the workspace.
 - [x] **WORK-02**: User can create new root pages and nested sub-pages, rename page titles, and delete pages.
-- [ ] **WORK-03**: User can drag and drop pages in the sidebar to reorder them or nest them under other pages.
-- [ ] **WORK-04**: User can press `Cmd+K` / `Ctrl+P` to open a Quick Search dialog to perform instant full-text search across all page titles and block contents using SQLite FTS5.
+- [x] **WORK-03**: User can drag and drop pages in the sidebar to reorder them or nest them under other pages.
+- [x] **WORK-04**: User can press `Cmd+K` / `Ctrl+P` to open a Quick Search dialog to perform instant full-text search across all page titles and block contents using SQLite FTS5.
 - [x] **WORK-05**: User can switch between Light, Dark, and System color themes with consistent styling across sidebar, editor, and dialogs.
 
 ### Database Table
@@ -103,12 +103,12 @@ Which phases cover which requirements. Populated during roadmap creation.
 | EDIT-06 | Phase 2 | Complete |
 | EDIT-07 | Phase 2 | Complete |
 | EDIT-08 | Phase 2 | Complete |
-| EDIT-09 | Phase 3 | Pending |
+| EDIT-09 | Phase 3 | Complete |
 | EDIT-10 | Phase 2 | Complete |
 | WORK-01 | Phase 1 | Complete |
 | WORK-02 | Phase 1 | Complete |
-| WORK-03 | Phase 3 | Pending |
-| WORK-04 | Phase 3 | Pending |
+| WORK-03 | Phase 3 | Complete |
+| WORK-04 | Phase 3 | Complete |
 | WORK-05 | Phase 1 | Complete |
 | DATA-01 | Phase 4 | Pending |
 | DATA-02 | Phase 4 | Pending |

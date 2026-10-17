@@ -82,6 +82,47 @@ func TestWorkspaceService(t *testing.T) {
 		t.Errorf("expected blocks %s, got %s", expectedNorm.String(), actualNorm.String())
 	}
 
+	// 4c. Test SearchPages (FTS5)
+	searchHits, err := svc.SearchPages("Hello")
+	if err != nil {
+		t.Fatalf("SearchPages failed: %v", err)
+	}
+	if len(searchHits) == 0 {
+		t.Errorf("expected search hit for 'Hello', got 0")
+	}
+
+	// 4d. Test MovePage
+	secondRoot, err := svc.CreatePage("", "Second Root")
+	if err != nil {
+		t.Fatalf("CreatePage secondRoot failed: %v", err)
+	}
+	if err := svc.MovePage(childPage.ID, secondRoot.ID, 50.0); err != nil {
+		t.Fatalf("MovePage failed: %v", err)
+	}
+	movedTree, err := svc.GetPageTree()
+	if err != nil {
+		t.Fatalf("GetPageTree after move failed: %v", err)
+	}
+	var foundUnderSecond bool
+	for _, r := range movedTree {
+		if r.ID == secondRoot.ID && len(r.Children) == 1 && r.Children[0].ID == childPage.ID {
+			foundUnderSecond = true
+			break
+		}
+	}
+	if !foundUnderSecond {
+		t.Errorf("expected child page to be moved under second root")
+	}
+
+	// 4e. Test UploadAsset
+	assetURL, err := svc.UploadAsset("sample.png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=");
+	if err != nil {
+		t.Fatalf("UploadAsset failed: %v", err)
+	}
+	if assetURL == "" {
+		t.Errorf("expected non-empty asset URL")
+	}
+
 	// 5. Test RebuildIndex
 	if err := svc.RebuildIndex(); err != nil {
 		t.Fatalf("RebuildIndex failed: %v", err)
@@ -90,8 +131,8 @@ func TestWorkspaceService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPageTree after rebuild failed: %v", err)
 	}
-	if len(rebuiltTree) != 1 || len(rebuiltTree[0].Children) != 1 {
-		t.Fatalf("rebuilt tree structure incorrect: %+v", rebuiltTree)
+	if len(rebuiltTree) != 2 {
+		t.Fatalf("expected 2 root pages in rebuilt tree, got %d", len(rebuiltTree))
 	}
 
 	// 6. Delete child

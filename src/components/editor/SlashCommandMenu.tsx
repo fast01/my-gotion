@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { Command } from "cmdk";
 import type { Editor, Range } from "@tiptap/core";
+import { WorkspaceService } from "../../mygo";
 import {
   Type,
   Heading1,
@@ -13,6 +14,7 @@ import {
   Quote,
   AlertCircle,
   Minus,
+  ImageIcon,
 } from "lucide-react";
 
 export interface CommandItem {
@@ -111,8 +113,33 @@ export const SLASH_COMMANDS: CommandItem[] = [
       editor.chain().focus().deleteRange(range).setHorizontalRule().run();
     },
   },
+  {
+    title: "Image",
+    description: "Upload an image from your computer.",
+    icon: ImageIcon,
+    command: (editor, range) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const base64 = reader.result as string;
+          try {
+            const url = await WorkspaceService.uploadAsset(file.name, base64);
+            editor.chain().focus().deleteRange(range).setImage({ src: url }).run();
+          } catch (err) {
+            console.error("Failed to upload image:", err);
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+      input.click();
+    },
+  },
 ];
-
 interface SlashCommandMenuProps {
   editor: Editor;
   range: Range;

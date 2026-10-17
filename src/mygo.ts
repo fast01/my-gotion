@@ -27,6 +27,12 @@ export interface PageNode {
   updatedAt: number;
 }
 
+export interface SearchResult {
+  id: string;
+  title: string;
+  snippet: string;
+}
+
 export interface SystemInfo {
   os: string;
   arch: string;
@@ -59,6 +65,10 @@ export const WorkspaceService = {
   deletePage(id: string): Promise<void> {
     return call("WorkspaceService.DeletePage", id);
   },
+  /** GetAssetBaseURL returns the base URL prefix for asset requests. */
+  getAssetBaseURL(): Promise<string> {
+    return call("WorkspaceService.GetAssetBaseURL");
+  },
   /** GetPage loads a single page by ID. */
   getPage(id: string): Promise<PageDoc> {
     return call("WorkspaceService.GetPage", id);
@@ -66,6 +76,10 @@ export const WorkspaceService = {
   /** GetPageTree returns the hierarchical page tree. */
   getPageTree(): Promise<PageNode[]> {
     return call("WorkspaceService.GetPageTree");
+  },
+  /** MovePage updates parentId and sortOrder of a page atomically. */
+  movePage(id: string, newParentID: string, newSortOrder: number): Promise<void> {
+    return call("WorkspaceService.MovePage", id, newParentID, newSortOrder);
   },
   /** RebuildIndex scans all JSON files from disk and reconstructs the SQLite index. */
   rebuildIndex(): Promise<void> {
@@ -78,6 +92,14 @@ export const WorkspaceService = {
   /** SavePageContent updates the blocks content of an existing page. */
   savePageContent(id: string, blocks: unknown): Promise<void> {
     return call("WorkspaceService.SavePageContent", id, blocks);
+  },
+  /** SearchPages searches page titles and contents via SQLite FTS5. */
+  searchPages(query: string): Promise<SearchResult[]> {
+    return call("WorkspaceService.SearchPages", query);
+  },
+  /** UploadAsset saves a base64 encoded asset and returns its full loopback URL. */
+  uploadAsset(filename: string, base64Data: string): Promise<string> {
+    return call("WorkspaceService.UploadAsset", filename, base64Data);
   },
 } as const;
 

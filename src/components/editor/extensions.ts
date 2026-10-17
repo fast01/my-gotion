@@ -6,6 +6,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import Highlight from "@tiptap/extension-highlight";
 import Link from "@tiptap/extension-link";
+import Image from "@tiptap/extension-image";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
 import { common, createLowlight } from "lowlight";
 import { CodeBlockNode } from "./CodeBlockNode";
@@ -88,5 +89,12 @@ export function getEditorExtensions() {
     }),
     CustomCodeBlock,
     Callout,
+    Image.configure({
+      inline: false,
+      allowBase64: true,
+      HTMLAttributes: {
+        class: "rounded-lg max-w-full my-4 border border-[var(--border)]",
+      },
+    }),
   ];
 }
