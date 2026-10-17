@@ -9,21 +9,49 @@ import {
   Edit2,
   PanelLeftClose,
   PanelLeft,
+  Table2,
 } from "lucide-react";
-import { type PageNode } from "../mygo";
+import { WorkspaceService, events, type PageNode, type DatabaseDoc } from "../mygo";
 import { usePageTree, useWorkspaceMutations } from "../hooks/useWorkspace";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface SidebarProps {
   selectedPageId: string | null;
+  selectedDatabaseId?: string | null;
   onSelectPage: (id: string) => void;
+  onSelectDatabase?: (id: string) => void;
 }
-
-export function Sidebar({ selectedPageId, onSelectPage }: SidebarProps) {
+export function Sidebar({
+  selectedPageId,
+  selectedDatabaseId,
+  onSelectPage,
+  onSelectDatabase,
+}: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const queryClient = useQueryClient();
   const { data: pageTree = [], isLoading } = usePageTree();
   const { createPage, renamePage, deletePage, movePage, rebuildIndex } = useWorkspaceMutations();
 
+  const { data: databases = [] } = useQuery<DatabaseDoc[]>({
+    queryKey: ["databases"],
+    queryFn: () => WorkspaceService.listDatabases(),
+  });
+
+  const createDbMutation = useMutation({
+    mutationFn: () => WorkspaceService.createDatabase("Untitled Database"),
+    onSuccess: (newDb) => {
+      queryClient.invalidateQueries({ queryKey: ["databases"] });
+      onSelectDatabase?.(newDb.id);
+    },
+  });
+
+  React.useEffect(() => {
+    const unsub = events.databaseUpdated.on(() => {
+      queryClient.invalidateQueries({ queryKey: ["databases"] });
+    });
+    return unsub;
+  }, [queryClient]);
   if (collapsed) {
     return (
       <aside className="w-12 h-screen border-r border-[var(--border)] bg-[var(--sidebar-bg)] flex flex-col items-center py-3 justify-between select-none">
@@ -106,6 +134,39 @@ export function Sidebar({ selectedPageId, onSelectPage }: SidebarProps) {
               />
             ))
           )}
+
+        {/* Databases Navigation Header */}
+        <div className="px-3 pt-3 pb-1 flex items-center justify-between text-xs text-[var(--muted)] border-t border-[var(--border)] mt-2">
+          <span className="font-medium uppercase tracking-wider text-[10px]">Databases</span>
+          <button
+            onClick={() => createDbMutation.mutate()}
+            className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] flex items-center gap-1 cursor-pointer"
+            title="Create database"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Databases List */}
+        <div className="px-2 py-1 space-y-0.5">
+          {databases.map((db) => {
+            const isSelected = selectedDatabaseId === db.id;
+            return (
+              <div
+                key={db.id}
+                onClick={() => onSelectDatabase?.(db.id)}
+                className={`flex items-center gap-2 py-1 px-2 rounded-md cursor-pointer text-xs transition-colors ${
+                  isSelected
+                    ? "bg-[var(--sidebar-hover)] text-[var(--foreground)] font-medium"
+                    : "text-[var(--foreground)] hover:bg-[var(--sidebar-hover)]"
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                <span className="truncate">{db.title || "Untitled Database"}</span>
+              </div>
+            );
+          })}
+        </div>
         </div>
       </div>
 

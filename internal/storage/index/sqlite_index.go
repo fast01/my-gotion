@@ -81,6 +81,24 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		content,
 		tokenize = 'unicode61'
 	);
+
+	CREATE TABLE IF NOT EXISTS databases_index (
+		id TEXT PRIMARY KEY,
+		title TEXT NOT NULL,
+		columns_json TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS database_rows (
+		id TEXT PRIMARY KEY,
+		database_id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		properties_json TEXT NOT NULL,
+		sort_order REAL NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_rows_db ON database_rows(database_id);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
@@ -145,6 +163,107 @@ func (idx *SQLiteIndex) UpsertFTS(id, title, content string) error {
 func (idx *SQLiteIndex) DeleteFTS(id string) error {
 	_, err := idx.db.Exec("DELETE FROM pages_fts WHERE id = ?", id)
 	return err
+}
+
+// UpsertDatabase inserts or updates a database metadata record.
+func (idx *SQLiteIndex) UpsertDatabase(doc fs.DatabaseDoc) error {
+	cols, err := json.Marshal(doc.Columns)
+	if err != nil {
+		return fmt.Errorf("failed to marshal columns: %w", err)
+	}
+	query := `
+	INSERT INTO databases_index (id, title, columns_json, updated_at)
+	VALUES (?, ?, ?, ?)
+	ON CONFLICT(id) DO UPDATE SET
+		title = excluded.title,
+		columns_json = excluded.columns_json,
+		updated_at = excluded.updated_at;
+	`
+	_, err = idx.db.Exec(query, doc.ID, doc.Title, string(cols), doc.UpdatedAt)
+	return err
+}
+
+// DeleteDatabase removes a database and all its rows from SQLite.
+func (idx *SQLiteIndex) DeleteDatabase(id string) error {
+	_, _ = idx.db.Exec("DELETE FROM database_rows WHERE database_id = ?", id)
+	_, err := idx.db.Exec("DELETE FROM databases_index WHERE id = ?", id)
+	return err
+}
+
+// UpsertDatabaseRow inserts or updates a row in database_rows.
+func (idx *SQLiteIndex) UpsertDatabaseRow(row fs.DatabaseRow) error {
+	props := string(row.Properties)
+	if props == "" {
+		props = "{}"
+	}
+	query := `
+	INSERT INTO database_rows (id, database_id, title, properties_json, sort_order, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(id) DO UPDATE SET
+		title = excluded.title,
+		properties_json = excluded.properties_json,
+		sort_order = excluded.sort_order,
+		updated_at = excluded.updated_at;
+	`
+	_, err := idx.db.Exec(query, row.ID, row.DatabaseID, row.Title, props, row.SortOrder, row.CreatedAt, row.UpdatedAt)
+	return err
+}
+
+// DeleteDatabaseRow removes a row from database_rows.
+func (idx *SQLiteIndex) DeleteDatabaseRow(id string) error {
+	_, err := idx.db.Exec("DELETE FROM database_rows WHERE id = ?", id)
+	return err
+}
+
+// GetDatabaseRows returns all rows for a given database, sorted optionally by a column.
+func (idx *SQLiteIndex) GetDatabaseRows(databaseID string, sortCol string, sortAsc bool) ([]fs.DatabaseRow, error) {
+	orderBy := "sort_order ASC, created_at ASC"
+	if sortCol == "title" {
+		dir := "ASC"
+		if !sortAsc {
+			dir = "DESC"
+		}
+		orderBy = fmt.Sprintf("title %s, created_at ASC", dir)
+	} else if sortCol != "" {
+		dir := "ASC"
+		if !sortAsc {
+			dir = "DESC"
+		}
+		cleanCol := strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+				return r
+			}
+			return -1
+		}, sortCol)
+		if cleanCol != "" {
+			orderBy = fmt.Sprintf("json_extract(properties_json, '$.%s') %s, created_at ASC", cleanCol, dir)
+		}
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, database_id, title, properties_json, sort_order, created_at, updated_at
+		FROM database_rows
+		WHERE database_id = ?
+		ORDER BY %s
+	`, orderBy)
+
+	rows, err := idx.db.Query(query, databaseID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query database rows: %w", err)
+	}
+	defer rows.Close()
+
+	results := make([]fs.DatabaseRow, 0)
+	for rows.Next() {
+		var r fs.DatabaseRow
+		var props string
+		if err := rows.Scan(&r.ID, &r.DatabaseID, &r.Title, &props, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		r.Properties = json.RawMessage(props)
+		results = append(results, r)
+	}
+	return results, nil
 }
 
 // SearchPages executes a full-text search query across page titles and contents.

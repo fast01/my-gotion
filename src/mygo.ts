@@ -4,6 +4,34 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface ColumnDef {
+  id: string;
+  name: string;
+  type: ColumnType;
+  options?: SelectOption[];
+}
+
+export type ColumnType = string;
+
+export interface DatabaseDoc {
+  id: string;
+  title: string;
+  columns: ColumnDef[];
+  rowIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DatabaseRow {
+  id: string;
+  databaseId: string;
+  title: string;
+  properties: unknown;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface PageDoc {
   id: string;
   parentId?: string;
@@ -33,6 +61,12 @@ export interface SearchResult {
   snippet: string;
 }
 
+export interface SelectOption {
+  id: string;
+  name: string;
+  color: string;
+}
+
 export interface SystemInfo {
   os: string;
   arch: string;
@@ -57,9 +91,25 @@ export const WorkspaceService = {
   close(): Promise<void> {
     return call("WorkspaceService.Close");
   },
+  /** CreateDatabase creates a new database with default columns. */
+  createDatabase(title: string): Promise<DatabaseDoc> {
+    return call("WorkspaceService.CreateDatabase", title);
+  },
+  /** CreateDatabaseRow creates a new row record and its associated page document. */
+  createDatabaseRow(databaseID: string, title: string, properties: unknown): Promise<DatabaseRow> {
+    return call("WorkspaceService.CreateDatabaseRow", databaseID, title, properties);
+  },
   /** CreatePage creates a new page both on disk and in the projection index. */
   createPage(parentID: string, title: string): Promise<PageDoc> {
     return call("WorkspaceService.CreatePage", parentID, title);
+  },
+  /** DeleteDatabase deletes a database and all its rows. */
+  deleteDatabase(id: string): Promise<void> {
+    return call("WorkspaceService.DeleteDatabase", id);
+  },
+  /** DeleteDatabaseRow deletes a row from the database and removes its page doc. */
+  deleteDatabaseRow(databaseID: string, rowID: string): Promise<void> {
+    return call("WorkspaceService.DeleteDatabaseRow", databaseID, rowID);
   },
   /** DeletePage removes a page from disk and the projection index. */
   deletePage(id: string): Promise<void> {
@@ -69,6 +119,14 @@ export const WorkspaceService = {
   getAssetBaseURL(): Promise<string> {
     return call("WorkspaceService.GetAssetBaseURL");
   },
+  /** GetDatabase loads a database by ID. */
+  getDatabase(id: string): Promise<DatabaseDoc> {
+    return call("WorkspaceService.GetDatabase", id);
+  },
+  /** GetDatabaseRows retrieves all rows for a database with sorting. */
+  getDatabaseRows(databaseID: string, sortCol: string, sortAsc: boolean): Promise<DatabaseRow[]> {
+    return call("WorkspaceService.GetDatabaseRows", databaseID, sortCol, sortAsc);
+  },
   /** GetPage loads a single page by ID. */
   getPage(id: string): Promise<PageDoc> {
     return call("WorkspaceService.GetPage", id);
@@ -76,6 +134,10 @@ export const WorkspaceService = {
   /** GetPageTree returns the hierarchical page tree. */
   getPageTree(): Promise<PageNode[]> {
     return call("WorkspaceService.GetPageTree");
+  },
+  /** ListDatabases returns all databases. */
+  listDatabases(): Promise<DatabaseDoc[]> {
+    return call("WorkspaceService.ListDatabases");
   },
   /** MovePage updates parentId and sortOrder of a page atomically. */
   movePage(id: string, newParentID: string, newSortOrder: number): Promise<void> {
@@ -97,6 +159,14 @@ export const WorkspaceService = {
   searchPages(query: string): Promise<SearchResult[]> {
     return call("WorkspaceService.SearchPages", query);
   },
+  /** UpdateDatabaseColumns updates the schema columns of a database. */
+  updateDatabaseColumns(id: string, columns: ColumnDef[]): Promise<void> {
+    return call("WorkspaceService.UpdateDatabaseColumns", id, columns);
+  },
+  /** UpdateDatabaseRowProperty updates properties on a row. */
+  updateDatabaseRowProperty(databaseID: string, rowID: string, title: string, properties: unknown): Promise<void> {
+    return call("WorkspaceService.UpdateDatabaseRowProperty", databaseID, rowID, title, properties);
+  },
   /** UploadAsset saves a base64 encoded asset and returns its full loopback URL. */
   uploadAsset(filename: string, base64Data: string): Promise<string> {
     return call("WorkspaceService.UploadAsset", filename, base64Data);
@@ -111,4 +181,6 @@ export const events = {
   treeUpdated: event<boolean>("tree_updated"),
   /** PageUpdated event broadcast when a specific page content changes. */
   pageUpdated: event<string>("page_updated"),
+  /** DatabaseUpdated event broadcast when database schema or rows change. */
+  databaseUpdated: event<string>("database_updated"),
 } as const;

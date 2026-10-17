@@ -20,12 +20,16 @@ var TreeUpdated = mygo.NewEvent[bool]("tree_updated")
 // PageUpdated event broadcast when a specific page content changes.
 var PageUpdated = mygo.NewEvent[string]("page_updated")
 
+// DatabaseUpdated event broadcast when database schema or rows change.
+var DatabaseUpdated = mygo.NewEvent[string]("database_updated")
+
 // WorkspaceService is exposed to the frontend via mygo.Bind.
 type WorkspaceService struct {
 	store       *fs.PageStore
 	index       *index.SQLiteIndex
 	assetStore  *fs.AssetStore
 	assetServer *server.AssetServer
+	dbStore     *fs.DatabaseStore
 }
 
 func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
@@ -48,12 +52,23 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to init asset server: %w", err)
 	}
+	dbStore, err := fs.NewDatabaseStore(baseDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to init database store: %w", err)
+	}
 
 	svc := &WorkspaceService{
 		store:       store,
 		index:       idx,
 		assetStore:  assetStore,
 		assetServer: assetServer,
+		dbStore:     dbStore,
+	}
+
+	// Hydrate databases index
+	dbs, _ := dbStore.ListDatabases()
+	for _, d := range dbs {
+		_ = idx.UpsertDatabase(d)
 	}
 
 	pages, err := store.ListPages()
@@ -235,4 +250,186 @@ func (s *WorkspaceService) GetAssetBaseURL() string {
 // SearchPages searches page titles and contents via SQLite FTS5.
 func (s *WorkspaceService) SearchPages(query string) ([]index.SearchResult, error) {
 	return s.index.SearchPages(query)
+}
+
+// CreateDatabase creates a new database with default columns.
+func (s *WorkspaceService) CreateDatabase(title string) (fs.DatabaseDoc, error) {
+	if title == "" {
+		title = "Untitled Database"
+	}
+	now := time.Now().UnixMilli()
+	doc := fs.DatabaseDoc{
+		ID:    uuid.NewString(),
+		Title: title,
+		Columns: []fs.ColumnDef{
+			{ID: "title", Name: "Name", Type: fs.ColumnTypeText},
+			{ID: "status", Name: "Status", Type: fs.ColumnTypeCheckbox},
+			{
+				ID:   "tags",
+				Name: "Tags",
+				Type: fs.ColumnTypeSelect,
+				Options: []fs.SelectOption{
+					{ID: "opt-1", Name: "Planning", Color: "blue"},
+					{ID: "opt-2", Name: "Done", Color: "green"},
+				},
+			},
+		},
+		RowIDs:    []string{},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	if err := s.dbStore.SaveDatabase(doc); err != nil {
+		return fs.DatabaseDoc{}, fmt.Errorf("failed to save database: %w", err)
+	}
+
+	if err := s.index.UpsertDatabase(doc); err != nil {
+		return fs.DatabaseDoc{}, fmt.Errorf("failed to index database: %w", err)
+	}
+
+	_ = DatabaseUpdated.Broadcast(doc.ID)
+	return doc, nil
+}
+
+// GetDatabase loads a database by ID.
+func (s *WorkspaceService) GetDatabase(id string) (fs.DatabaseDoc, error) {
+	return s.dbStore.LoadDatabase(id)
+}
+
+// ListDatabases returns all databases.
+func (s *WorkspaceService) ListDatabases() ([]fs.DatabaseDoc, error) {
+	return s.dbStore.ListDatabases()
+}
+
+// UpdateDatabaseColumns updates the schema columns of a database.
+func (s *WorkspaceService) UpdateDatabaseColumns(id string, columns []fs.ColumnDef) error {
+	doc, err := s.dbStore.LoadDatabase(id)
+	if err != nil {
+		return fmt.Errorf("database not found: %w", err)
+	}
+
+	doc.Columns = columns
+	doc.UpdatedAt = time.Now().UnixMilli()
+
+	if err := s.dbStore.SaveDatabase(doc); err != nil {
+		return fmt.Errorf("failed to save database schema: %w", err)
+	}
+
+	if err := s.index.UpsertDatabase(doc); err != nil {
+		return fmt.Errorf("failed to update database schema index: %w", err)
+	}
+
+	_ = DatabaseUpdated.Broadcast(id)
+	return nil
+}
+
+// DeleteDatabase deletes a database and all its rows.
+func (s *WorkspaceService) DeleteDatabase(id string) error {
+	if err := s.dbStore.DeleteDatabase(id); err != nil {
+		return fmt.Errorf("failed to delete database file: %w", err)
+	}
+	if err := s.index.DeleteDatabase(id); err != nil {
+		return fmt.Errorf("failed to delete database from index: %w", err)
+	}
+	_ = DatabaseUpdated.Broadcast(id)
+	return nil
+}
+
+// CreateDatabaseRow creates a new row record and its associated page document.
+func (s *WorkspaceService) CreateDatabaseRow(databaseID string, title string, properties json.RawMessage) (fs.DatabaseRow, error) {
+	db, err := s.dbStore.LoadDatabase(databaseID)
+	if err != nil {
+		return fs.DatabaseRow{}, fmt.Errorf("database not found: %w", err)
+	}
+
+	if title == "" {
+		title = "Untitled Record"
+	}
+	now := time.Now().UnixMilli()
+	rowID := uuid.NewString()
+
+	row := fs.DatabaseRow{
+		ID:         rowID,
+		DatabaseID: databaseID,
+		Title:      title,
+		Properties: properties,
+		SortOrder:  float64(now),
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+
+	// Also save as an independent PageDoc so it can be edited as a full document
+	pageDoc := fs.PageDoc{
+		ID:        rowID,
+		Title:     title,
+		SortOrder: float64(now),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	_ = s.store.SavePage(pageDoc)
+
+	if err := s.index.UpsertDatabaseRow(row); err != nil {
+		return fs.DatabaseRow{}, fmt.Errorf("failed to index database row: %w", err)
+	}
+
+	db.RowIDs = append(db.RowIDs, rowID)
+	db.UpdatedAt = now
+	_ = s.dbStore.SaveDatabase(db)
+
+	_ = DatabaseUpdated.Broadcast(databaseID)
+	return row, nil
+}
+
+// UpdateDatabaseRowProperty updates properties on a row.
+func (s *WorkspaceService) UpdateDatabaseRowProperty(databaseID, rowID, title string, properties json.RawMessage) error {
+	now := time.Now().UnixMilli()
+	row := fs.DatabaseRow{
+		ID:         rowID,
+		DatabaseID: databaseID,
+		Title:      title,
+		Properties: properties,
+		UpdatedAt:  now,
+	}
+
+	if err := s.index.UpsertDatabaseRow(row); err != nil {
+		return fmt.Errorf("failed to update row in index: %w", err)
+	}
+
+	// Sync title to underlying page file if present
+	if doc, err := s.store.LoadPage(rowID); err == nil {
+		doc.Title = title
+		doc.UpdatedAt = now
+		_ = s.store.SavePage(doc)
+	}
+
+	_ = DatabaseUpdated.Broadcast(databaseID)
+	return nil
+}
+
+// DeleteDatabaseRow deletes a row from the database and removes its page doc.
+func (s *WorkspaceService) DeleteDatabaseRow(databaseID, rowID string) error {
+	_ = s.store.DeletePage(rowID)
+	_ = s.index.DeletePage(rowID)
+	_ = s.index.DeleteDatabaseRow(rowID)
+
+	db, err := s.dbStore.LoadDatabase(databaseID)
+	if err == nil {
+		var newRowIDs []string
+		for _, id := range db.RowIDs {
+			if id != rowID {
+				newRowIDs = append(newRowIDs, id)
+			}
+		}
+		db.RowIDs = newRowIDs
+		db.UpdatedAt = time.Now().UnixMilli()
+		_ = s.dbStore.SaveDatabase(db)
+	}
+
+	_ = DatabaseUpdated.Broadcast(databaseID)
+	return nil
+}
+
+// GetDatabaseRows retrieves all rows for a database with sorting.
+func (s *WorkspaceService) GetDatabaseRows(databaseID string, sortCol string, sortAsc bool) ([]fs.DatabaseRow, error) {
+	return s.index.GetDatabaseRows(databaseID, sortCol, sortAsc)
 }

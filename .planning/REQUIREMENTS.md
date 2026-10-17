@@ -37,12 +37,12 @@
 
 ### Database Table
 
-- [ ] **DATA-01**: User can create inline and full-page Database Table views within the workspace.
-- [ ] **DATA-02**: User can define and configure columns with types: Text, Number, Select (single-tag), Date, and Checkbox.
-- [ ] **DATA-03**: User can add new rows, edit cell values inline, and delete rows in the Table view.
-- [ ] **DATA-04**: User can sort table rows by any column in ascending or descending order powered by SQLite JSON queries.
-- [ ] **DATA-05**: User can filter table rows using basic condition filters (equals, contains, is checked, date range).
-- [ ] **DATA-06**: User can open any database row as an independent sub-page containing a full block editor.
+- [x] **DATA-01**: User can create inline and full-page Database Table views within the workspace.
+- [x] **DATA-02**: User can define and configure columns with types: Text, Number, Select (single-tag), Date, and Checkbox.
+- [x] **DATA-03**: User can add new rows, edit cell values inline, and delete rows in the Table view.
+- [x] **DATA-04**: User can sort table rows by any column in ascending or descending order powered by SQLite JSON queries.
+- [x] **DATA-05**: User can filter table rows using basic condition filters (equals, contains, is checked, date range).
+- [x] **DATA-06**: User can open any database row as an independent sub-page containing a full block editor.
 
 ### Sync & Assets
 
@@ -110,12 +110,12 @@ Which phases cover which requirements. Populated during roadmap creation.
 | WORK-03 | Phase 3 | Complete |
 | WORK-04 | Phase 3 | Complete |
 | WORK-05 | Phase 1 | Complete |
-| DATA-01 | Phase 4 | Pending |
-| DATA-02 | Phase 4 | Pending |
-| DATA-03 | Phase 4 | Pending |
-| DATA-04 | Phase 4 | Pending |
-| DATA-05 | Phase 4 | Pending |
-| DATA-06 | Phase 4 | Pending |
+| DATA-01 | Phase 4 | Complete |
+| DATA-02 | Phase 4 | Complete |
+| DATA-03 | Phase 4 | Complete |
+| DATA-04 | Phase 4 | Complete |
+| DATA-05 | Phase 4 | Complete |
+| DATA-06 | Phase 4 | Complete |
 | SYNC-01 | Phase 5 | Pending |
 | SYNC-02 | Phase 5 | Pending |
 | SYNC-03 | Phase 5 | Pending |

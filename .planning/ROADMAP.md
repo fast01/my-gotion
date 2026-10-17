@@ -9,7 +9,7 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
 - [x] **Phase 1: 桌面骨架与方案4存储底座** - 搭建 MyGo 桌面底座、IPC 桥接、方案4独立 JSON 存储与 SQLite WAL 投影索引层、无限页面树 CRUD 与主题。 (completed 2026-10-17)
 - [x] **Phase 2: Block 块级富文本编辑引擎** - 集成 TipTap 2 无头核心，交付核心 Block 套件、`/` 指令菜单、Block 悬浮手柄拖拽与 IME 防抖持久化。 (completed 2026-10-17)
 - [x] **Phase 3: 工作区组织、本地资产与全文检索** - 页面树拖拽重构、`data/assets/` 附件流式协议、基于 SQLite FTS5 的 `Cmd+K` 全局秒级搜索。 (completed 2026-10-17)
-- [ ] **Phase 4: V1 简易多维表格数据库** - 多维表格 Table 视图组件、常用字段类型、基于 SQLite 的毫秒级排序与条件筛选、行记录展开独立页面。
+- [x] **Phase 4: V1 简易多维表格数据库** - 多维表格 Table 视图组件、常用字段类型、基于 SQLite 的毫秒级排序与条件筛选、行记录展开独立页面。 (completed 2026-10-17)
 - [ ] **Phase 5: WebDAV 增量同步与冲突隔离** - WebDAV 服务配置自测、防抖自动增量同步、双优先级资产同步、页面级冲突副本隔离机制。
 
 ---
@@ -87,11 +87,11 @@ Plans:
   3. 用户可点击表头进行升降序排序，以及添加复合条件进行即时行级过滤。
   4. 用户可将任意一行记录作为独立子页面打开，在其中使用完整的 Block 编辑器编写详细内容。
 
-**Plans**: 2 plans
+**Plans**: 2/2 plans complete
 
 Plans:
-- [ ] 04-01: Database 核心数据结构、SQLite JSON 投影表与前端 TanStack Table + TanStack Virtual 视图组件开发（无头列定义、行编辑与万行虚拟滚动）。
-- [ ] 04-02: 表格排序、过滤算法对接与行记录作为独立子页面打开功能。
+- [x] 04-01: Database 核心数据结构、SQLite JSON 投影表与前端 TanStack Table + TanStack Virtual 视图组件开发（无头列定义、行编辑与万行虚拟滚动）。
+- [x] 04-02: 表格排序、过滤算法对接与行记录作为独立子页面打开功能。
 
 ### Phase 5: WebDAV 增量同步与冲突隔离
 
@@ -124,5 +124,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | 1. 桌面骨架与方案4存储底座 | 2/2 | Complete    | 2026-10-17 |
 | 2. Block 块级富文本编辑引擎 | 2/2 | Complete    | 2026-10-17 |
 | 3. 工作区组织、本地资产与全文检索 | 2/2 | Complete    | 2026-10-17 |
-| 4. V1 简易多维表格数据库 | 0/2 | Not started | - |
+| 4. V1 简易多维表格数据库 | 2/2 | Complete    | 2026-10-17 |
 | 5. WebDAV 增量同步与冲突隔离 | 0/2 | Not started | - |

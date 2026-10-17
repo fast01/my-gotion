@@ -146,4 +146,62 @@ func TestWorkspaceService(t *testing.T) {
 	if len(treeAfterDelete[0].Children) != 0 {
 		t.Errorf("expected 0 children after delete, got %d", len(treeAfterDelete[0].Children))
 	}
+
+	// 7. Test Database CRUD
+	dbDoc, err := svc.CreateDatabase("Project Tracker")
+	if err != nil {
+		t.Fatalf("CreateDatabase failed: %v", err)
+	}
+	if dbDoc.Title != "Project Tracker" {
+		t.Errorf("expected title 'Project Tracker', got %s", dbDoc.Title)
+	}
+
+	dbs, err := svc.ListDatabases()
+	if err != nil || len(dbs) != 1 {
+		t.Fatalf("ListDatabases failed: len=%d, err=%v", len(dbs), err)
+	}
+
+	// 8. Test Database Row CRUD
+	rowProps := json.RawMessage(`{"status": true, "tags": "opt-1"}`)
+	row, err := svc.CreateDatabaseRow(dbDoc.ID, "First Task", rowProps)
+	if err != nil {
+		t.Fatalf("CreateDatabaseRow failed: %v", err)
+	}
+	if row.Title != "First Task" {
+		t.Errorf("expected row title 'First Task', got %s", row.Title)
+	}
+
+	rows, err := svc.GetDatabaseRows(dbDoc.ID, "", true)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("GetDatabaseRows failed: len=%d, err=%v", len(rows), err)
+	}
+
+	// Test UpdateDatabaseRowProperty
+	updatedProps := json.RawMessage(`{"status": false, "tags": "opt-2"}`)
+	if err := svc.UpdateDatabaseRowProperty(dbDoc.ID, row.ID, "Renamed Task", updatedProps); err != nil {
+		t.Fatalf("UpdateDatabaseRowProperty failed: %v", err)
+	}
+
+	rowsAfterUpdate, err := svc.GetDatabaseRows(dbDoc.ID, "title", true)
+	if err != nil || len(rowsAfterUpdate) != 1 || rowsAfterUpdate[0].Title != "Renamed Task" {
+		t.Fatalf("GetDatabaseRows after update failed: %+v", rowsAfterUpdate)
+	}
+
+	// Test DeleteDatabaseRow
+	if err := svc.DeleteDatabaseRow(dbDoc.ID, row.ID); err != nil {
+		t.Fatalf("DeleteDatabaseRow failed: %v", err)
+	}
+	rowsAfterDelete, err := svc.GetDatabaseRows(dbDoc.ID, "", true)
+	if err != nil || len(rowsAfterDelete) != 0 {
+		t.Fatalf("expected 0 rows after delete, got %d", len(rowsAfterDelete))
+	}
+
+	// Test DeleteDatabase
+	if err := svc.DeleteDatabase(dbDoc.ID); err != nil {
+		t.Fatalf("DeleteDatabase failed: %v", err)
+	}
+	dbsAfterDelete, err := svc.ListDatabases()
+	if err != nil || len(dbsAfterDelete) != 0 {
+		t.Fatalf("expected 0 databases after delete, got %d", len(dbsAfterDelete))
+	}
 }
