@@ -1,11 +1,15 @@
 package sync
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
-	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,25 +34,56 @@ type SyncStatus struct {
 	LastSyncTime int64     `json:"lastSyncTime"`
 }
 
-// FileMeta tracks sync metadata for change detection.
-type FileMeta struct {
-	Hash    string `json:"hash"`
-	ModTime int64  `json:"modTime"`
-}
+const (
+	// debounceDelay is how long TriggerDebouncedSync waits for further local
+	// writes before it syncs.
+	debounceDelay = 3 * time.Second
+	// pollInterval is how often the background loop syncs on its own, which is
+	// what pulls changes other devices made.
+	pollInterval = 60 * time.Second
+)
+
+// defaultRetryDelays are the pauses before the 1st, 2nd and 3rd retry of a sync
+// that failed on a transient WebDAV error: up to four tries in total.
+var defaultRetryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+
+var (
+	errClosed       = errors.New("sync engine closed")
+	errSyncDisabled = errors.New("sync is disabled")
+)
 
 // SyncEngine coordinates incremental WebDAV synchronization and conflict copy generation.
 type SyncEngine struct {
-	baseDir        string
-	configStore    *ConfigStore
+	baseDir     string
+	configStore *ConfigStore
+	deviceName  string
+
+	statusMu       sync.RWMutex // guards status and the callbacks
 	status         SyncStatus
-	statusMu       sync.RWMutex
-	syncMu         sync.Mutex
-	debounceTimer  *time.Timer
 	onStatusChange func(status SyncStatus)
-	deviceName     string
+	onConflict     func(name string)
+	onPulled       func(changed []string)
+
+	syncMu sync.Mutex // serializes sync runs; guards meta
+	meta   *syncMeta
+
+	lifeMu        sync.Mutex // guards debounceTimer, started, closed
+	debounceTimer *time.Timer
+	started       bool
+	closed        bool
+	ctx           context.Context // canceled by Close; aborts transfers and retry pauses
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup // background goroutines
+	transport     *http.Transport
+
+	// Tunables; tests shorten them.
+	debounce    time.Duration
+	pollEvery   time.Duration
+	retryDelays []time.Duration
 }
 
-// NewSyncEngine initializes a new SyncEngine instance.
+// NewSyncEngine initializes a new SyncEngine instance. The sync state of the
+// previous session is loaded from <baseDir>/sync_meta.json.
 func NewSyncEngine(baseDir string, configStore *ConfigStore) *SyncEngine {
 	hostname, err := os.Hostname()
 	if err != nil || hostname == "" {
@@ -62,14 +97,24 @@ func NewSyncEngine(baseDir string, configStore *ConfigStore) *SyncEngine {
 		return '-'
 	}, hostname)
 
+	meta := loadSyncMeta(filepath.Join(baseDir, metaFileName))
+	ctx, cancel := context.WithCancel(context.Background())
+
 	return &SyncEngine{
 		baseDir:     baseDir,
 		configStore: configStore,
 		deviceName:  deviceName,
+		meta:        meta,
+		ctx:         ctx,
+		cancel:      cancel,
+		transport:   newTransport(),
+		debounce:    debounceDelay,
+		pollEvery:   pollInterval,
+		retryDelays: defaultRetryDelays,
 		status: SyncStatus{
 			State:        StateSynced,
 			Message:      "Idle",
-			LastSyncTime: 0,
+			LastSyncTime: meta.LastSyncTime,
 		},
 	}
 }
@@ -81,6 +126,23 @@ func (e *SyncEngine) SetStatusCallback(cb func(status SyncStatus)) {
 	e.statusMu.Unlock()
 }
 
+// SetConflictCallback registers a listener called with the file name of every
+// conflict copy a sync creates.
+func (e *SyncEngine) SetConflictCallback(cb func(name string)) {
+	e.statusMu.Lock()
+	e.onConflict = cb
+	e.statusMu.Unlock()
+}
+
+// SetPulledCallback registers a listener called after a sync wrote pages or
+// databases from the server to disk, so the caller can rebuild its index. It
+// receives the workspace-relative paths written, e.g. "pages/<id>.json".
+func (e *SyncEngine) SetPulledCallback(cb func(changed []string)) {
+	e.statusMu.Lock()
+	e.onPulled = cb
+	e.statusMu.Unlock()
+}
+
 // GetStatus returns the current sync status.
 func (e *SyncEngine) GetStatus() SyncStatus {
 	e.statusMu.RLock()
@@ -88,13 +150,9 @@ func (e *SyncEngine) GetStatus() SyncStatus {
 	return e.status
 }
 
-func (e *SyncEngine) setStatus(state SyncState, msg string) {
+func (e *SyncEngine) update(change func(*SyncStatus)) {
 	e.statusMu.Lock()
-	e.status.State = state
-	e.status.Message = msg
-	if state == StateSynced {
-		e.status.LastSyncTime = time.Now().UnixMilli()
-	}
+	change(&e.status)
 	st := e.status
 	cb := e.onStatusChange
 	e.statusMu.Unlock()
@@ -104,10 +162,36 @@ func (e *SyncEngine) setStatus(state SyncState, msg string) {
 	}
 }
 
+func (e *SyncEngine) setStatus(state SyncState, msg string) {
+	e.update(func(s *SyncStatus) {
+		s.State = state
+		s.Message = msg
+	})
+}
+
+func (e *SyncEngine) setSynced(msg string, at int64) {
+	e.update(func(s *SyncStatus) {
+		s.State = StateSynced
+		s.Message = msg
+		s.LastSyncTime = at
+	})
+}
+
+func validateConfig(cfg SyncConfig) error {
+	u, err := url.Parse(cfg.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid webdav url %q: expected http(s)://host/path", cfg.URL)
+	}
+	return nil
+}
+
 // TestConnection checks WebDAV credentials and measures connection latency.
 func (e *SyncEngine) TestConnection(cfg SyncConfig) (time.Duration, error) {
 	if cfg.URL == "" {
 		return 0, fmt.Errorf("webdav url is empty")
+	}
+	if err := validateConfig(cfg); err != nil {
+		return 0, err
 	}
 
 	client := gowebdav.NewClient(cfg.URL, cfg.Username, cfg.Password)
@@ -116,16 +200,43 @@ func (e *SyncEngine) TestConnection(cfg SyncConfig) (time.Duration, error) {
 	start := time.Now()
 	err := client.Connect()
 	if err != nil {
-		return 0, fmt.Errorf("failed to connect to webdav: %w", err)
+		return 0, fmt.Errorf("failed to connect to webdav: %s", describeError(err))
 	}
 
-	remotePath := cfg.RemotePath
-	if remotePath == "" {
-		remotePath = "/mygotion"
-	}
-	_ = client.MkdirAll(remotePath, 0755)
+	_ = client.MkdirAll(normalizeRemoteRoot(cfg.RemotePath), 0755)
 
 	return time.Since(start), nil
+}
+
+// Start runs one sync right away and then one every minute, for as long as sync
+// is enabled in the configuration. Each run uploads local changes too, but its
+// point is to pull what other devices changed. It does nothing when the engine
+// is closed or already started.
+func (e *SyncEngine) Start() {
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	if e.closed || e.started {
+		return
+	}
+	e.started = true
+	e.wg.Add(1)
+	go e.pollLoop()
+}
+
+func (e *SyncEngine) pollLoop() {
+	defer e.wg.Done()
+	e.safeSync()
+
+	ticker := time.NewTicker(e.pollEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-ticker.C:
+			e.safeSync()
+		}
+	}
 }
 
 // TriggerDebouncedSync schedules a sync run after 3 seconds of idle time.
@@ -135,224 +246,183 @@ func (e *SyncEngine) TriggerDebouncedSync() {
 		return
 	}
 
-	e.statusMu.Lock()
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	if e.closed {
+		return
+	}
 	if e.debounceTimer != nil {
 		e.debounceTimer.Stop()
 	}
-	e.debounceTimer = time.AfterFunc(3*time.Second, func() {
-		_ = e.SyncNow()
-	})
-	e.statusMu.Unlock()
+	e.debounceTimer = time.AfterFunc(e.debounce, e.debouncedSync)
+}
+
+func (e *SyncEngine) debouncedSync() {
+	e.lifeMu.Lock()
+	if e.closed {
+		e.lifeMu.Unlock()
+		return
+	}
+	e.wg.Add(1)
+	e.lifeMu.Unlock()
+	defer e.wg.Done()
+
+	e.safeSync()
+}
+
+// safeSync runs SyncNow on a background goroutine, where a panic would take the
+// whole app down instead of failing one bound call.
+func (e *SyncEngine) safeSync() {
+	defer func() {
+		if r := recover(); r != nil {
+			e.setStatus(StateError, fmt.Sprintf("Sync crashed: %v", r))
+		}
+	}()
+	_ = e.SyncNow()
+}
+
+// Close stops the background loop and pending debounced runs, aborts a sync in
+// progress, and waits for it to unwind. The engine cannot be restarted.
+func (e *SyncEngine) Close() {
+	e.lifeMu.Lock()
+	if e.closed {
+		e.lifeMu.Unlock()
+		return
+	}
+	e.closed = true
+	if e.debounceTimer != nil {
+		e.debounceTimer.Stop()
+	}
+	e.lifeMu.Unlock()
+
+	e.cancel()
+	e.wg.Wait()
+	// A SyncNow called directly (the UI's sync button) is not tracked by wg;
+	// taking syncMu waits for it to unwind.
+	e.syncMu.Lock()
+	defer e.syncMu.Unlock()
+	e.transport.CloseIdleConnections()
 }
 
 // SyncNow executes an immediate bi-directional incremental synchronization.
+// Transient WebDAV failures are retried after 1s, 2s and 4s; Close aborts the
+// retries and any transfer in flight.
 func (e *SyncEngine) SyncNow() error {
 	e.syncMu.Lock()
 	defer e.syncMu.Unlock()
+	if e.ctx.Err() != nil {
+		return errClosed
+	}
 
-	cfg, err := e.configStore.Load()
-	if err != nil {
-		e.setStatus(StateError, "Failed to load sync configuration")
+	var out outcome
+	err := e.attempts(&out)
+	if err == nil {
+		e.meta.markSynced(time.Now().UnixMilli())
+	}
+	// Persist first: transferred files must be remembered even if a callback fails.
+	if saveErr := e.meta.save(); saveErr != nil && err == nil {
+		err = fmt.Errorf("failed to save sync state: %w", saveErr)
+	}
+	if e.ctx.Err() == nil {
+		e.notify(&out)
+	}
+	return e.report(err, &out)
+}
+
+// attempts runs syncOnce until it succeeds, fails for good, or runs out of retries.
+func (e *SyncEngine) attempts(out *outcome) error {
+	for attempt := 0; ; attempt++ {
+		cfg, err := e.configStore.Load()
+		if err != nil {
+			return fmt.Errorf("failed to load sync configuration: %w", err)
+		}
+		if !cfg.Enabled || cfg.URL == "" {
+			return errSyncDisabled
+		}
+
+		err = e.syncOnce(cfg, out)
+		if err == nil || !retryable(err) || attempt >= len(e.retryDelays) || e.ctx.Err() != nil {
+			return err
+		}
+
+		delay := e.retryDelays[attempt]
+		e.setStatus(StateOffline, fmt.Sprintf("WebDAV unreachable, retrying in %s (%d/%d): %s",
+			delay, attempt+1, len(e.retryDelays), describeError(err)))
+		if !e.pause(delay) {
+			return errClosed
+		}
+	}
+}
+
+// pause sleeps for d and reports false if the engine was closed meanwhile.
+func (e *SyncEngine) pause(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-e.ctx.Done():
+		return false
+	}
+}
+
+// notify tells the owner what a sync changed locally.
+func (e *SyncEngine) notify(out *outcome) {
+	e.statusMu.RLock()
+	onConflict, onPulled := e.onConflict, e.onPulled
+	e.statusMu.RUnlock()
+
+	if onConflict != nil {
+		for _, name := range out.conflicts {
+			onConflict(name)
+		}
+	}
+	if onPulled != nil && out.touchesIndex() {
+		onPulled(slices.Concat(out.pulled, out.removed))
+	}
+}
+
+// report publishes the final status of a SyncNow call and maps its error.
+func (e *SyncEngine) report(err error, out *outcome) error {
+	switch {
+	case err == nil:
+		msg := "All changes synchronized"
+		if n := len(out.conflicts); n > 0 {
+			msg = fmt.Sprintf("Synchronized; kept %d local file(s) that conflicted with the server as .conflict copies", n)
+		}
+		e.setSynced(msg, e.meta.LastSyncTime)
+		return nil
+	case errors.Is(err, errSyncDisabled):
+		if e.GetStatus().State != StateSynced {
+			e.setStatus(StateSynced, "Idle")
+		}
+		return nil
+	case e.ctx.Err() != nil:
+		return errClosed
+	case retryable(err):
+		e.setStatus(StateOffline, "WebDAV offline: "+describeError(err))
+	default:
+		e.setStatus(StateError, "Sync failed: "+describeError(err))
+	}
+	return err
+}
+
+// syncOnce makes one pass over all synced folders.
+func (e *SyncEngine) syncOnce(cfg SyncConfig, out *outcome) error {
+	if err := validateConfig(cfg); err != nil {
 		return err
 	}
-
-	if !cfg.Enabled || cfg.URL == "" {
-		return nil
-	}
+	remoteRoot := normalizeRemoteRoot(cfg.RemotePath)
 
 	e.setStatus(StateSyncing, "Connecting to WebDAV...")
-
-	client := gowebdav.NewClient(cfg.URL, cfg.Username, cfg.Password)
-	client.SetTimeout(15 * time.Second)
-
-	if err := client.Connect(); err != nil {
-		e.setStatus(StateOffline, fmt.Sprintf("WebDAV offline: %v", err))
+	remote := newRemoteFS(e.ctx, cfg, e.transport)
+	if err := remote.connect(); err != nil {
 		return err
 	}
+	e.meta.bind(remoteIdentity(cfg, remoteRoot))
 
-	remoteRoot := cfg.RemotePath
-	if remoteRoot == "" {
-		remoteRoot = "/mygotion"
-	}
-
-	// Ensure remote directories exist
-	for _, sub := range []string{"pages", "databases", "assets"} {
-		_ = client.MkdirAll(path.Join(remoteRoot, sub), 0755)
-	}
-
-	e.setStatus(StateSyncing, "Syncing pages...")
-	if err := e.syncFolder(client, "pages", remoteRoot, true); err != nil {
-		e.setStatus(StateError, fmt.Sprintf("Error syncing pages: %v", err))
-		return err
-	}
-
-	e.setStatus(StateSyncing, "Syncing databases...")
-	if err := e.syncFolder(client, "databases", remoteRoot, false); err != nil {
-		e.setStatus(StateError, fmt.Sprintf("Error syncing databases: %v", err))
-		return err
-	}
-
-	e.setStatus(StateSyncing, "Syncing assets...")
-	if err := e.syncAssets(client, remoteRoot); err != nil {
-		e.setStatus(StateError, fmt.Sprintf("Error syncing assets: %v", err))
-		return err
-	}
-
-	e.setStatus(StateSynced, "All changes synchronized")
-	return nil
-}
-
-func (e *SyncEngine) syncFolder(client *gowebdav.Client, subDir, remoteRoot string, detectConflicts bool) error {
-	localDir := filepath.Join(e.baseDir, subDir)
-	remoteDir := path.Join(remoteRoot, subDir)
-
-	_ = os.MkdirAll(localDir, 0755)
-
-	// List remote files
-	remoteFiles, err := client.ReadDir(remoteDir)
-	if err != nil {
-		return fmt.Errorf("failed to read remote dir %s: %w", remoteDir, err)
-	}
-	remoteMap := make(map[string]os.FileInfo)
-	for _, rf := range remoteFiles {
-		if !rf.IsDir() && strings.HasSuffix(rf.Name(), ".json") {
-			remoteMap[rf.Name()] = rf
-		}
-	}
-
-	// List local files
-	localEntries, err := os.ReadDir(localDir)
-	if err != nil {
-		return fmt.Errorf("failed to read local dir %s: %w", localDir, err)
-	}
-	localMap := make(map[string]os.DirEntry)
-	for _, le := range localEntries {
-		if !le.IsDir() && strings.HasSuffix(le.Name(), ".json") && !strings.Contains(le.Name(), ".conflict-") {
-			localMap[le.Name()] = le
-		}
-	}
-
-	// 1. Process local files -> check against remote
-	for name, le := range localMap {
-		localPath := filepath.Join(localDir, name)
-		remotePath := path.Join(remoteDir, name)
-
-		info, err := le.Info()
-		if err != nil {
-			continue
-		}
-
-		rf, existsOnRemote := remoteMap[name]
-		if !existsOnRemote {
-			// Local only -> upload
-			data, err := os.ReadFile(localPath)
-			if err == nil {
-				_ = client.Write(remotePath, data, 0644)
-			}
-			continue
-		}
-
-		// File exists both locally and remotely
-		localMod := info.ModTime()
-		remoteMod := rf.ModTime()
-
-		if detectConflicts && remoteMod.After(localMod) {
-			// Check if local file was modified after last sync
-			lastSync := time.UnixMilli(e.GetStatus().LastSyncTime)
-			if e.GetStatus().LastSyncTime > 0 && localMod.After(lastSync) {
-				// Conflict: both modified!
-				// Save local as conflict copy
-				conflictName := fmt.Sprintf("%s.conflict-%s-%d.json", strings.TrimSuffix(name, ".json"), e.deviceName, time.Now().UnixMilli())
-				conflictPath := filepath.Join(localDir, conflictName)
-				localData, _ := os.ReadFile(localPath)
-				_ = os.WriteFile(conflictPath, localData, 0644)
-
-				// Download remote into main local file
-				remoteData, err := client.Read(remotePath)
-				if err == nil {
-					_ = os.WriteFile(localPath, remoteData, 0644)
-				}
-				continue
-			}
-		}
-
-		if localMod.After(remoteMod) {
-			// Local is newer -> upload
-			data, err := os.ReadFile(localPath)
-			if err == nil {
-				_ = client.Write(remotePath, data, 0644)
-			}
-		} else if remoteMod.After(localMod) {
-			// Remote is newer -> download
-			remoteData, err := client.Read(remotePath)
-			if err == nil {
-				_ = os.WriteFile(localPath, remoteData, 0644)
-			}
-		}
-	}
-
-	// 2. Process remote files missing locally -> download
-	for name := range remoteMap {
-		if _, existsLocally := localMap[name]; !existsLocally {
-			remotePath := path.Join(remoteDir, name)
-			localPath := filepath.Join(localDir, name)
-			data, err := client.Read(remotePath)
-			if err == nil {
-				_ = os.WriteFile(localPath, data, 0644)
-			}
-		}
-	}
-
-	return nil
-}
-
-func (e *SyncEngine) syncAssets(client *gowebdav.Client, remoteRoot string) error {
-	localAssetsDir := filepath.Join(e.baseDir, "assets")
-	remoteAssetsDir := path.Join(remoteRoot, "assets")
-
-	_ = os.MkdirAll(localAssetsDir, 0755)
-
-	remoteFiles, err := client.ReadDir(remoteAssetsDir)
-	if err != nil {
-		return err
-	}
-	remoteMap := make(map[string]bool)
-	for _, rf := range remoteFiles {
-		if !rf.IsDir() {
-			remoteMap[rf.Name()] = true
-		}
-	}
-
-	localEntries, err := os.ReadDir(localAssetsDir)
-	if err != nil {
-		return err
-	}
-	localMap := make(map[string]bool)
-	for _, le := range localEntries {
-		if !le.IsDir() {
-			localMap[le.Name()] = true
-			if !remoteMap[le.Name()] {
-				// Local asset not on remote -> upload
-				localPath := filepath.Join(localAssetsDir, le.Name())
-				data, err := os.ReadFile(localPath)
-				if err == nil {
-					_ = client.Write(path.Join(remoteAssetsDir, le.Name()), data, 0644)
-				}
-			}
-		}
-	}
-
-	// Download remote assets missing locally
-	for name := range remoteMap {
-		if !localMap[name] {
-			data, err := client.Read(path.Join(remoteAssetsDir, name))
-			if err == nil {
-				_ = os.WriteFile(filepath.Join(localAssetsDir, name), data, 0644)
-			}
-		}
-	}
-
-	return nil
+	r := &run{e: e, ctx: e.ctx, remote: remote, remoteRoot: remoteRoot, meta: e.meta, out: out}
+	return r.syncAll()
 }
 
 // ComputeHash calculates sha256 of data.

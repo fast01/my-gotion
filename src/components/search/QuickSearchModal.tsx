@@ -1,15 +1,29 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Command } from "cmdk";
-import { Search, FileText, Loader2 } from "lucide-react";
+import { Search, FileText, Loader2, Table2, Rows3 } from "lucide-react";
 import { WorkspaceService, type SearchResult } from "../../mygo";
 
 interface QuickSearchModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelectPage: (id: string) => void;
+  /** Opens the page, database or database row the result describes. */
+  onSelectResult: (hit: SearchResult) => void;
 }
 
-export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSearchModalProps) {
+const KIND_LABELS: Record<string, string> = {
+  page: "Page",
+  database: "Database",
+  row: "Record",
+};
+
+/** ResultIcon picks the glyph for a search hit kind. */
+function ResultIcon({ kind }: { kind: string }) {
+  if (kind === "database") return <Table2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />;
+  if (kind === "row") return <Rows3 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />;
+  return <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />;
+}
+
+export function QuickSearchModal({ open, onOpenChange, onSelectResult }: QuickSearchModalProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -73,7 +87,7 @@ export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSear
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search pages and content…"
+              placeholder="Search pages, records and content…"
               className="w-full border-none bg-transparent text-[13.5px] outline-none placeholder:text-[var(--muted-faint)]"
             />
             {isLoading ? (
@@ -97,7 +111,7 @@ export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSear
 
             {!query.trim() && (
               <div className="px-3 py-8 text-center text-[12px] leading-relaxed text-[var(--muted-faint)]">
-                Search across page titles and block content.
+                Search across pages, database records and block content.
               </div>
             )}
 
@@ -112,15 +126,22 @@ export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSear
                 key={hit.id}
                 value={hit.id}
                 onSelect={() => {
-                  onSelectPage(hit.id);
+                  onSelectResult(hit);
                   onOpenChange(false);
                 }}
                 className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 transition-colors data-[selected=true]:bg-[var(--sidebar-hover)]"
               >
-                <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                <ResultIcon kind={hit.kind} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[12.5px] font-medium text-[var(--foreground)]">
-                    {hit.title || "Untitled"}
+                  <div className="flex items-baseline gap-2">
+                    <span className="truncate text-[12.5px] font-medium text-[var(--foreground)]">
+                      {hit.title || "Untitled"}
+                    </span>
+                    {hit.kind !== "page" && (
+                      <span className="shrink-0 text-[10px] uppercase tracking-[0.05em] text-[var(--muted-faint)]">
+                        {KIND_LABELS[hit.kind] ?? hit.kind}
+                      </span>
+                    )}
                   </div>
                   {hit.snippet && (
                     <div

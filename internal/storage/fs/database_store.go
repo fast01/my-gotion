@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,6 +54,20 @@ type DatabaseRow struct {
 	SortOrder  float64         `json:"sortOrder"`
 	CreatedAt  int64           `json:"createdAt"`
 	UpdatedAt  int64           `json:"updatedAt"`
+}
+
+// NormalizeProperties returns raw as compact JSON. Empty and null become an
+// empty object so every row carries a properties object.
+func NormalizeProperties(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return json.RawMessage("{}"), nil
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, trimmed); err != nil {
+		return nil, fmt.Errorf("invalid row properties: %w", err)
+	}
+	return json.RawMessage(buf.Bytes()), nil
 }
 
 // DatabaseStore manages atomic file persistence for database definitions in data/databases/.
@@ -127,6 +142,9 @@ func (s *DatabaseStore) LoadDatabase(id string) (DatabaseDoc, error) {
 	var doc DatabaseDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return DatabaseDoc{}, fmt.Errorf("failed to unmarshal database JSON: %w", err)
+	}
+	if doc.ID != id {
+		return DatabaseDoc{}, fmt.Errorf("corrupt database file: id %q does not match file name %s", doc.ID, id)
 	}
 
 	return doc, nil

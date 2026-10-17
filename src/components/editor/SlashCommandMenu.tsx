@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Command } from "cmdk";
+import { TextSelection } from "@tiptap/pm/state";
 import type { Editor, Range } from "@tiptap/core";
 import { WorkspaceService } from "../../mygo";
 import {
@@ -15,6 +16,8 @@ import {
   AlertCircle,
   Minus,
   ImageIcon,
+  Table as TableIcon,
+  ChevronRight,
 } from "lucide-react";
 
 export interface CommandItem {
@@ -103,6 +106,50 @@ export const SLASH_COMMANDS: CommandItem[] = [
     icon: AlertCircle,
     command: (editor, range) => {
       editor.chain().focus().deleteRange(range).insertContent({ type: "callout", content: [{ type: "paragraph" }] }).run();
+    },
+  },
+  {
+    title: "Toggle",
+    description: "Hide and show content inside a collapsible block.",
+    icon: ChevronRight,
+    command: (editor, range) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "toggle",
+          attrs: { open: true },
+          content: [
+            { type: "toggleSummary" },
+            { type: "toggleContent", content: [{ type: "paragraph" }] },
+          ],
+        })
+        .command(({ tr }) => {
+          // insertContent leaves the caret in the body; start in the summary instead.
+          const { $from } = tr.selection;
+          for (let d = $from.depth; d > 0; d--) {
+            if ($from.node(d).type.name === "toggle") {
+              tr.setSelection(TextSelection.near(tr.doc.resolve($from.before(d) + 2)));
+              break;
+            }
+          }
+          return true;
+        })
+        .run();
+    },
+  },
+  {
+    title: "Table",
+    description: "Add a 3x3 table with a header row.",
+    icon: TableIcon,
+    command: (editor, range) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+        .run();
     },
   },
   {

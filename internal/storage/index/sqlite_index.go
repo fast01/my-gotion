@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
-	"time"
 
 	_ "modernc.org/sqlite"
 	"my-gotion/internal/storage/fs"
@@ -21,16 +21,41 @@ type PageNode struct {
 	Icon      string      `json:"icon,omitempty"`
 	SortOrder float64     `json:"sortOrder"`
 	Children  []*PageNode `json:"children"`
+	TrashedAt int64       `json:"trashedAt,omitempty"`
 	CreatedAt int64       `json:"createdAt"`
 	UpdatedAt int64       `json:"updatedAt"`
 }
 
-// SearchResult represents a matching page from FTS5.
+// SearchResult kinds.
+const (
+	KindPage     = "page"
+	KindDatabase = "database"
+	KindRow      = "row"
+)
+
+// SearchResult represents a matching page, database or database row. For a
+// database ID is the database itself; for a row DatabaseID names the database
+// that owns it, so the UI can open the right table.
 type SearchResult struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Snippet string `json:"snippet"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Snippet    string `json:"snippet"`
+	Kind       string `json:"kind"`
+	DatabaseID string `json:"databaseId,omitempty"`
 }
+
+// pageLinkNodeType is the TipTap node that links to another page.
+const pageLinkNodeType = "pageLink"
+
+// hiddenCTE defines hidden(id): every page the trash hides, i.e. pages with a
+// trashed_at plus all of their descendants. UNION (not UNION ALL) keeps the
+// walk finite even if a parent cycle sneaks in through sync.
+const hiddenCTE = `
+WITH RECURSIVE hidden(id) AS (
+	SELECT id FROM pages_index WHERE trashed_at IS NOT NULL
+	UNION
+	SELECT c.id FROM pages_index c JOIN hidden h ON c.parent_id = h.id
+)`
 
 // SQLiteIndex manages projection caching in cache.db.
 type SQLiteIndex struct {
@@ -71,6 +96,7 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		icon TEXT,
 		sort_order REAL NOT NULL DEFAULT 0,
 		database_id TEXT,
+		trashed_at INTEGER,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
@@ -100,17 +126,26 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		updated_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS idx_rows_db ON database_rows(database_id);
+
+	CREATE TABLE IF NOT EXISTS page_links (
+		source_id TEXT NOT NULL,
+		target_id TEXT NOT NULL,
+		PRIMARY KEY (source_id, target_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_links_target ON page_links(target_id);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("failed to create schema: %w", err)
 	}
 
-	// Older caches predate the database_id column; add it in place.
-	if _, err := db.Exec("ALTER TABLE pages_index ADD COLUMN database_id TEXT"); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column name") {
-		db.Close()
-		return nil, fmt.Errorf("failed to migrate pages_index: %w", err)
+	// Older caches predate these pages_index columns; add them in place.
+	for _, column := range []string{"database_id TEXT", "trashed_at INTEGER"} {
+		if _, err := db.Exec("ALTER TABLE pages_index ADD COLUMN " + column); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name") {
+			db.Close()
+			return nil, fmt.Errorf("failed to migrate pages_index: %w", err)
+		}
 	}
 
 	return &SQLiteIndex{db: db}, nil
@@ -121,69 +156,174 @@ func (idx *SQLiteIndex) Close() error {
 	return idx.db.Close()
 }
 
+// UserVersion returns the cache's PRAGMA user_version, which the workspace
+// uses to record which one-time migrations have already run on this cache.
+func (idx *SQLiteIndex) UserVersion() (int, error) {
+	var v int
+	if err := idx.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return 0, fmt.Errorf("failed to read user_version: %w", err)
+	}
+	return v, nil
+}
+
+// SetUserVersion stores the cache's PRAGMA user_version.
+func (idx *SQLiteIndex) SetUserVersion(v int) error {
+	if _, err := idx.db.Exec(fmt.Sprintf("PRAGMA user_version = %d", v)); err != nil {
+		return fmt.Errorf("failed to write user_version: %w", err)
+	}
+	return nil
+}
+
+func nullString(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
+}
+
+func nullInt(n int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: n, Valid: n != 0}
+}
+
 // UpsertPage inserts or updates a page record in pages_index.
 func (idx *SQLiteIndex) UpsertPage(p fs.PageDoc) error {
 	query := `
-	INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, created_at, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, trashed_at, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		parent_id = excluded.parent_id,
 		title = excluded.title,
 		icon = excluded.icon,
 		sort_order = excluded.sort_order,
 		database_id = excluded.database_id,
+		trashed_at = excluded.trashed_at,
 		updated_at = excluded.updated_at;
 	`
-	var dbID sql.NullString
-	if p.DatabaseID != "" {
-		dbID = sql.NullString{String: p.DatabaseID, Valid: true}
-	}
-	_, err := idx.db.Exec(query, p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, dbID, p.CreatedAt, p.UpdatedAt)
+	_, err := idx.db.Exec(query, p.ID, nullString(p.ParentID), p.Title, p.Icon, p.SortOrder,
+		nullString(p.DatabaseID), nullInt(p.TrashedAt), p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to upsert page index: %w", err)
 	}
 	return nil
 }
 
-// DeletePage removes a page from pages_index.
-func (idx *SQLiteIndex) DeletePage(id string) error {
-	_, err := idx.db.Exec("DELETE FROM pages_index WHERE id = ?", id)
-	return err
-}
-
-// MovePage updates parent_id and sort_order of a page.
-func (idx *SQLiteIndex) MovePage(id, newParentID string, newSortOrder float64) error {
-	var parentVal sql.NullString
-	if newParentID != "" {
-		parentVal = sql.NullString{String: newParentID, Valid: true}
+// DeletePages removes everything the projection derives from the given pages:
+// tree entry, search entry, database row, and links in either direction.
+func (idx *SQLiteIndex) DeletePages(ids []string) error {
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	_, err := idx.db.Exec(`
-		UPDATE pages_index
-		SET parent_id = ?, sort_order = ?, updated_at = ?
-		WHERE id = ?
-	`, parentVal, newSortOrder, time.Now().UnixMilli(), id)
-	return err
+	defer tx.Rollback()
+
+	for _, id := range ids {
+		for _, stmt := range []string{
+			"DELETE FROM pages_index WHERE id = ?",
+			"DELETE FROM pages_fts WHERE id = ?",
+			"DELETE FROM database_rows WHERE id = ?",
+			"DELETE FROM page_links WHERE source_id = ?",
+			"DELETE FROM page_links WHERE target_id = ?",
+		} {
+			if _, err := tx.Exec(stmt, id); err != nil {
+				return fmt.Errorf("failed to delete page %s from index: %w", id, err)
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 // UpsertFTS updates the FTS5 search index for a page.
 func (idx *SQLiteIndex) UpsertFTS(id, title, content string) error {
-	_, _ = idx.db.Exec("DELETE FROM pages_fts WHERE id = ?", id)
-	_, err := idx.db.Exec("INSERT INTO pages_fts (id, title, content) VALUES (?, ?, ?)", id, title, content)
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if err := upsertFTS(tx, id, title, content); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func upsertFTS(tx *sql.Tx, id, title, content string) error {
+	if _, err := tx.Exec("DELETE FROM pages_fts WHERE id = ?", id); err != nil {
+		return err
+	}
+	_, err := tx.Exec("INSERT INTO pages_fts (id, title, content) VALUES (?, ?, ?)", id, title, content)
 	return err
 }
 
-// DeleteFTS removes a page from the FTS5 search index.
-func (idx *SQLiteIndex) DeleteFTS(id string) error {
-	_, err := idx.db.Exec("DELETE FROM pages_fts WHERE id = ?", id)
-	return err
+// ReplacePageLinks sets the pages that sourceID links to, replacing any
+// previously recorded links.
+func (idx *SQLiteIndex) ReplacePageLinks(sourceID string, targets []string) error {
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec("DELETE FROM page_links WHERE source_id = ?", sourceID); err != nil {
+		return err
+	}
+	for _, target := range targets {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO page_links (source_id, target_id) VALUES (?, ?)", sourceID, target); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
-// UpsertDatabase inserts or updates a database metadata record.
+// GetBacklinks returns the live pages and database rows whose content links to
+// pageID, most recently edited first.
+func (idx *SQLiteIndex) GetBacklinks(pageID string) ([]SearchResult, error) {
+	rows, err := idx.db.Query(hiddenCTE+`
+		SELECT p.id, p.title, p.database_id
+		FROM page_links l
+		JOIN pages_index p ON p.id = l.source_id
+		WHERE l.target_id = ? AND l.source_id <> l.target_id
+		  AND p.id NOT IN (SELECT id FROM hidden)
+		ORDER BY p.updated_at DESC, p.title ASC
+	`, pageID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query backlinks: %w", err)
+	}
+	defer rows.Close()
+
+	results := make([]SearchResult, 0)
+	for rows.Next() {
+		var res SearchResult
+		var databaseID sql.NullString
+		if err := rows.Scan(&res.ID, &res.Title, &databaseID); err != nil {
+			return nil, err
+		}
+		res.Kind = KindPage
+		if databaseID.Valid {
+			res.Kind = KindRow
+			res.DatabaseID = databaseID.String
+		}
+		results = append(results, res)
+	}
+	return results, rows.Err()
+}
+
+// UpsertDatabase inserts or updates a database metadata record and its search
+// entry.
 func (idx *SQLiteIndex) UpsertDatabase(doc fs.DatabaseDoc) error {
 	cols, err := json.Marshal(doc.Columns)
 	if err != nil {
 		return fmt.Errorf("failed to marshal columns: %w", err)
 	}
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if err := upsertDatabase(tx, doc, string(cols)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func upsertDatabase(tx *sql.Tx, doc fs.DatabaseDoc, columnsJSON string) error {
 	query := `
 	INSERT INTO databases_index (id, title, columns_json, updated_at)
 	VALUES (?, ?, ?, ?)
@@ -192,22 +332,47 @@ func (idx *SQLiteIndex) UpsertDatabase(doc fs.DatabaseDoc) error {
 		columns_json = excluded.columns_json,
 		updated_at = excluded.updated_at;
 	`
-	_, err = idx.db.Exec(query, doc.ID, doc.Title, string(cols), doc.UpdatedAt)
-	return err
+	if _, err := tx.Exec(query, doc.ID, doc.Title, columnsJSON, doc.UpdatedAt); err != nil {
+		return err
+	}
+	return upsertFTS(tx, doc.ID, doc.Title, "")
 }
 
-// DeleteDatabase removes a database and all its rows from SQLite.
+// DeleteDatabase removes a database from the projection together with its
+// rows, their pages, search entries and links.
 func (idx *SQLiteIndex) DeleteDatabase(id string) error {
-	_, _ = idx.db.Exec("DELETE FROM database_rows WHERE database_id = ?", id)
-	_, err := idx.db.Exec("DELETE FROM databases_index WHERE id = ?", id)
-	return err
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rowPages := "SELECT id FROM pages_index WHERE database_id = ?"
+	for _, stmt := range []string{
+		"DELETE FROM pages_fts WHERE id IN (" + rowPages + ")",
+		"DELETE FROM page_links WHERE source_id IN (" + rowPages + ")",
+		"DELETE FROM page_links WHERE target_id IN (" + rowPages + ")",
+		"DELETE FROM pages_index WHERE database_id = ?",
+		"DELETE FROM database_rows WHERE database_id = ?",
+	} {
+		if _, err := tx.Exec(stmt, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM pages_fts WHERE id = ?", id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM databases_index WHERE id = ?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // UpsertDatabaseRow inserts or updates a row in database_rows.
 func (idx *SQLiteIndex) UpsertDatabaseRow(row fs.DatabaseRow) error {
-	props := string(row.Properties)
-	if props == "" {
-		props = "{}"
+	props, err := fs.NormalizeProperties(row.Properties)
+	if err != nil {
+		return err
 	}
 	query := `
 	INSERT INTO database_rows (id, database_id, title, properties_json, sort_order, created_at, updated_at)
@@ -218,14 +383,32 @@ func (idx *SQLiteIndex) UpsertDatabaseRow(row fs.DatabaseRow) error {
 		sort_order = excluded.sort_order,
 		updated_at = excluded.updated_at;
 	`
-	_, err := idx.db.Exec(query, row.ID, row.DatabaseID, row.Title, props, row.SortOrder, row.CreatedAt, row.UpdatedAt)
+	_, err = idx.db.Exec(query, row.ID, row.DatabaseID, row.Title, string(props), row.SortOrder, row.CreatedAt, row.UpdatedAt)
 	return err
 }
 
-// DeleteDatabaseRow removes a row from database_rows.
-func (idx *SQLiteIndex) DeleteDatabaseRow(id string) error {
-	_, err := idx.db.Exec("DELETE FROM database_rows WHERE id = ?", id)
-	return err
+// AllDatabaseRows returns every cached row of every database.
+func (idx *SQLiteIndex) AllDatabaseRows() ([]fs.DatabaseRow, error) {
+	rows, err := idx.db.Query(`
+		SELECT id, database_id, title, properties_json, sort_order, created_at, updated_at
+		FROM database_rows
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query database rows: %w", err)
+	}
+	defer rows.Close()
+
+	results := make([]fs.DatabaseRow, 0)
+	for rows.Next() {
+		var r fs.DatabaseRow
+		var props string
+		if err := rows.Scan(&r.ID, &r.DatabaseID, &r.Title, &props, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		r.Properties = json.RawMessage(props)
+		results = append(results, r)
+	}
+	return results, rows.Err()
 }
 
 // GetDatabaseRows returns all rows for a given database, sorted optionally by a column.
@@ -279,7 +462,9 @@ func (idx *SQLiteIndex) GetDatabaseRows(databaseID string, sortCol string, sortA
 	return results, nil
 }
 
-// SearchPages executes a full-text search query across page titles and contents.
+// SearchPages executes a full-text search query across page titles and
+// contents, database titles, and database row titles and contents. Pages in
+// the trash, and everything beneath them, are not returned.
 func (idx *SQLiteIndex) SearchPages(rawQuery string) ([]SearchResult, error) {
 	clean := strings.TrimSpace(rawQuery)
 	if clean == "" {
@@ -298,49 +483,74 @@ func (idx *SQLiteIndex) SearchPages(rawQuery string) ([]SearchResult, error) {
 		return []SearchResult{}, nil
 	}
 
-	matchTerm := sanitized + "*"
-	rows, err := idx.db.Query(`
-		SELECT id, title, snippet(pages_fts, 2, '<mark>', '</mark>', '...', 20)
-		FROM pages_fts
-		WHERE pages_fts MATCH ?
-		ORDER BY bm25(pages_fts, 10.0, 1.0)
-		LIMIT 20
-	`, matchTerm)
+	results, err := idx.searchFTS(sanitized + "*")
 	if err != nil {
 		// Fallback to phrase search
-		rows, err = idx.db.Query(`
-			SELECT id, title, snippet(pages_fts, 2, '<mark>', '</mark>', '...', 20)
-			FROM pages_fts
-			WHERE pages_fts MATCH ?
-			LIMIT 20
-		`, `"`+sanitized+`"`)
+		results, err = idx.searchFTS(`"` + sanitized + `"`)
 		if err != nil {
 			return nil, fmt.Errorf("fts query failed: %w", err)
 		}
+	}
+	return results, nil
+}
+
+func (idx *SQLiteIndex) searchFTS(match string) ([]SearchResult, error) {
+	// A row in pages_fts is a page, a database row (pages_index with a
+	// database_id) or a database (databases_index only); entries that match
+	// none of them are stale and skipped. Title hits outrank body hits.
+	rows, err := idx.db.Query(hiddenCTE+`
+		SELECT pages_fts.id, pages_fts.title,
+		       snippet(pages_fts, 2, '<mark>', '</mark>', '...', 20),
+		       p.id, p.database_id
+		FROM pages_fts
+		LEFT JOIN pages_index p ON p.id = pages_fts.id
+		LEFT JOIN databases_index d ON d.id = pages_fts.id
+		WHERE pages_fts MATCH ?
+		  AND (p.id IS NOT NULL OR d.id IS NOT NULL)
+		  AND pages_fts.id NOT IN (SELECT id FROM hidden)
+		ORDER BY bm25(pages_fts, 0.0, 10.0, 1.0)
+		LIMIT 20
+	`, match)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 
 	results := make([]SearchResult, 0)
 	for rows.Next() {
 		var res SearchResult
-		if err := rows.Scan(&res.ID, &res.Title, &res.Snippet); err != nil {
+		var pageID, databaseID sql.NullString
+		if err := rows.Scan(&res.ID, &res.Title, &res.Snippet, &pageID, &databaseID); err != nil {
 			return nil, err
+		}
+		switch {
+		case !pageID.Valid:
+			res.Kind = KindDatabase
+			res.DatabaseID = res.ID
+		case databaseID.Valid:
+			res.Kind = KindRow
+			res.DatabaseID = databaseID.String
+		default:
+			res.Kind = KindPage
 		}
 		results = append(results, res)
 	}
-	return results, nil
+	return results, rows.Err()
 }
 
-// ExtractPlainText pulls plain text content from TipTap JSON blocks.
-func ExtractPlainText(blocks json.RawMessage) string {
+// ExtractContent walks TipTap JSON blocks once and returns their plain text
+// together with the IDs of the pages they link to through pageLink nodes, in
+// document order and without duplicates.
+func ExtractContent(blocks json.RawMessage) (text string, links []string) {
 	if len(blocks) == 0 {
-		return ""
+		return "", nil
 	}
 	var data any
 	if err := json.Unmarshal(blocks, &data); err != nil {
-		return ""
+		return "", nil
 	}
 	var b strings.Builder
+	seen := make(map[string]bool)
 	var walk func(v any)
 	walk = func(v any) {
 		switch val := v.(type) {
@@ -349,8 +559,22 @@ func ExtractPlainText(blocks json.RawMessage) string {
 				b.WriteString(t)
 				b.WriteString(" ")
 			}
-			for _, child := range val {
-				walk(child)
+			if val["type"] == pageLinkNodeType {
+				if attrs, ok := val["attrs"].(map[string]any); ok {
+					if id, ok := attrs["id"].(string); ok && !seen[id] && fs.ValidateID(id) == nil {
+						seen[id] = true
+						links = append(links, id)
+					}
+				}
+			}
+			// Sorted keys keep the extracted text deterministic.
+			keys := make([]string, 0, len(val))
+			for k := range val {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				walk(val[k])
 			}
 		case []any:
 			for _, item := range val {
@@ -359,17 +583,18 @@ func ExtractPlainText(blocks json.RawMessage) string {
 		}
 	}
 	walk(data)
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(b.String()), links
 }
 
-// GetPageTree returns all pages structured as a recursive tree.
+// GetPageTree returns all live pages structured as a recursive tree. Pages in
+// the trash and their descendants are left out.
 func (idx *SQLiteIndex) GetPageTree() ([]PageNode, error) {
 	// Row pages are real documents that belong to a database, so they never
 	// appear in the page tree.
-	rows, err := idx.db.Query(`
+	rows, err := idx.db.Query(hiddenCTE + `
 		SELECT id, parent_id, title, icon, sort_order, created_at, updated_at
 		FROM pages_index
-		WHERE database_id IS NULL
+		WHERE database_id IS NULL AND id NOT IN (SELECT id FROM hidden)
 		ORDER BY sort_order ASC, created_at ASC
 	`)
 	if err != nil {
@@ -414,25 +639,121 @@ func (idx *SQLiteIndex) GetPageTree() ([]PageNode, error) {
 	return rootNodes, nil
 }
 
-// RebuildIndexFromDisk drops all records and repopulates pages_index in one transaction.
-func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc) error {
+// ListTrash returns the roots of the trash, most recently deleted first: pages
+// that were trashed themselves and are not already hidden by a trashed
+// ancestor. Their subtrees stay out of the result.
+func (idx *SQLiteIndex) ListTrash() ([]PageNode, error) {
+	rows, err := idx.db.Query(hiddenCTE + `
+		SELECT id, parent_id, title, icon, sort_order, trashed_at, created_at, updated_at
+		FROM pages_index
+		WHERE trashed_at IS NOT NULL AND database_id IS NULL
+		  AND (parent_id IS NULL OR parent_id NOT IN (SELECT id FROM hidden))
+		ORDER BY trashed_at DESC, title ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query trash: %w", err)
+	}
+	defer rows.Close()
+
+	nodes := make([]PageNode, 0)
+	for rows.Next() {
+		n := PageNode{Children: make([]*PageNode, 0)}
+		var parentID, icon sql.NullString
+		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.TrashedAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan trashed page: %w", err)
+		}
+		n.ParentID = parentID.String
+		n.Icon = icon.String
+		nodes = append(nodes, n)
+	}
+	return nodes, rows.Err()
+}
+
+// DescendantIDs returns id and every page beneath it. With liveOnly set,
+// trashed pages and their subtrees are skipped. SQLite walks the tree breadth
+// first in practice, so parents tend to precede children, but callers must not
+// rely on the order.
+func (idx *SQLiteIndex) DescendantIDs(id string, liveOnly bool) ([]string, error) {
+	filter := ""
+	if liveOnly {
+		filter = "WHERE c.trashed_at IS NULL"
+	}
+	rows, err := idx.db.Query(`
+		WITH RECURSIVE sub(id) AS (
+			SELECT ?
+			UNION
+			SELECT c.id FROM pages_index c JOIN sub s ON c.parent_id = s.id `+filter+`
+		)
+		SELECT id FROM sub
+	`, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query descendants: %w", err)
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		ids = append(ids, d)
+	}
+	return ids, rows.Err()
+}
+
+// NextSiblingSortOrder returns the smallest sort order above after among the
+// live pages under parentID, and whether such a sibling exists.
+func (idx *SQLiteIndex) NextSiblingSortOrder(parentID string, after float64) (float64, bool, error) {
+	var next sql.NullFloat64
+	err := idx.db.QueryRow(`
+		SELECT MIN(sort_order) FROM pages_index
+		WHERE COALESCE(parent_id, '') = ? AND database_id IS NULL
+		  AND trashed_at IS NULL AND sort_order > ?
+	`, parentID, after).Scan(&next)
+	if err != nil {
+		return 0, false, fmt.Errorf("failed to query next sibling: %w", err)
+	}
+	return next.Float64, next.Valid, nil
+}
+
+// RebuildIndexFromDisk drops all records and repopulates every projection
+// (pages, search, databases, database rows, page links) in one transaction.
+// Database rows are the pages whose DatabaseID is set; rows whose database no
+// longer exists on disk are orphans and stay out of the projection.
+func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc, databases []fs.DatabaseDoc) error {
 	tx, err := idx.db.Begin()
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("DELETE FROM pages_index; DELETE FROM pages_fts;"); err != nil {
-		return fmt.Errorf("failed to clear indexes: %w", err)
+
+	for _, table := range []string{"pages_index", "pages_fts", "databases_index", "database_rows", "page_links"} {
+		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
+			return fmt.Errorf("failed to clear %s: %w", table, err)
+		}
 	}
 
-	stmt, err := tx.Prepare(`
-		INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+	known := make(map[string]bool, len(databases))
+	for _, d := range databases {
+		cols, err := json.Marshal(d.Columns)
+		if err != nil {
+			return fmt.Errorf("failed to marshal columns of database %s: %w", d.ID, err)
+		}
+		if err := upsertDatabase(tx, d, string(cols)); err != nil {
+			return fmt.Errorf("failed to insert database %s: %w", d.ID, err)
+		}
+		known[d.ID] = true
+	}
+
+	pageStmt, err := tx.Prepare(`
+		INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, trashed_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare insert: %w", err)
 	}
-	defer stmt.Close()
+	defer pageStmt.Close()
 
 	ftsStmt, err := tx.Prepare(`
 		INSERT INTO pages_fts (id, title, content)
@@ -443,17 +764,49 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc) error {
 	}
 	defer ftsStmt.Close()
 
+	rowStmt, err := tx.Prepare(`
+		INSERT INTO database_rows (id, database_id, title, properties_json, sort_order, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?);
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare row insert: %w", err)
+	}
+	defer rowStmt.Close()
+
+	linkStmt, err := tx.Prepare(`
+		INSERT OR IGNORE INTO page_links (source_id, target_id)
+		VALUES (?, ?);
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare link insert: %w", err)
+	}
+	defer linkStmt.Close()
+
 	for _, p := range pages {
-		var dbID sql.NullString
-		if p.DatabaseID != "" {
-			dbID = sql.NullString{String: p.DatabaseID, Valid: true}
+		if p.DatabaseID != "" && !known[p.DatabaseID] {
+			continue
 		}
-		if _, err := stmt.Exec(p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, dbID, p.CreatedAt, p.UpdatedAt); err != nil {
+		if _, err := pageStmt.Exec(p.ID, nullString(p.ParentID), p.Title, p.Icon, p.SortOrder,
+			nullString(p.DatabaseID), nullInt(p.TrashedAt), p.CreatedAt, p.UpdatedAt); err != nil {
 			return fmt.Errorf("failed to insert page %s: %w", p.ID, err)
 		}
-		plainText := ExtractPlainText(p.Blocks)
+		plainText, links := ExtractContent(p.Blocks)
 		if _, err := ftsStmt.Exec(p.ID, p.Title, plainText); err != nil {
 			return fmt.Errorf("failed to insert fts %s: %w", p.ID, err)
+		}
+		for _, target := range links {
+			if _, err := linkStmt.Exec(p.ID, target); err != nil {
+				return fmt.Errorf("failed to insert link %s -> %s: %w", p.ID, target, err)
+			}
+		}
+		if p.DatabaseID != "" {
+			props, err := fs.NormalizeProperties(p.Properties)
+			if err != nil {
+				return fmt.Errorf("invalid properties on row %s: %w", p.ID, err)
+			}
+			if _, err := rowStmt.Exec(p.ID, p.DatabaseID, p.Title, string(props), p.SortOrder, p.CreatedAt, p.UpdatedAt); err != nil {
+				return fmt.Errorf("failed to insert row %s: %w", p.ID, err)
+			}
 		}
 	}
 

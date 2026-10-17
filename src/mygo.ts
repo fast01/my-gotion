@@ -40,7 +40,9 @@ export interface PageDoc {
   cover?: string;
   sortOrder: number;
   databaseId?: string;
+  properties?: unknown;
   blocks?: unknown;
+  trashedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -52,6 +54,7 @@ export interface PageNode {
   icon?: string;
   sortOrder: number;
   children: (PageNode | null)[];
+  trashedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -60,6 +63,8 @@ export interface SearchResult {
   id: string;
   title: string;
   snippet: string;
+  kind: string;
+  databaseId?: string;
 }
 
 export interface SelectOption {
@@ -128,13 +133,37 @@ export const WorkspaceService = {
   deleteDatabaseRow(databaseID: string, rowID: string): Promise<void> {
     return call("WorkspaceService.DeleteDatabaseRow", databaseID, rowID);
   },
-  /** DeletePage removes a page from disk and the projection index. */
+  /**
+   * DeletePage moves a page and its subpages to the trash. Only the page itself
+   * is stamped; its descendants are hidden through it, so restoring the page
+   * brings the whole subtree back. A database record cannot be trashed: it is
+   * removed together with its row.
+   */
   deletePage(id: string): Promise<void> {
     return call("WorkspaceService.DeletePage", id);
+  },
+  /**
+   * DuplicatePage deep-copies a page with all of its live subpages. The copy is
+   * titled "<title> (copy)" and sits right after the original. Duplicating a
+   * database record adds a new record to the same database instead.
+   */
+  duplicatePage(id: string): Promise<PageDoc> {
+    return call("WorkspaceService.DuplicatePage", id);
+  },
+  /** EmptyTrash permanently deletes everything in the trash. */
+  emptyTrash(): Promise<void> {
+    return call("WorkspaceService.EmptyTrash");
   },
   /** GetAssetBaseURL returns the base URL prefix for asset requests. */
   getAssetBaseURL(): Promise<string> {
     return call("WorkspaceService.GetAssetBaseURL");
+  },
+  /**
+   * GetBacklinks returns the pages and database records whose content links to
+   * pageID through a pageLink node.
+   */
+  getBacklinks(pageID: string): Promise<SearchResult[]> {
+    return call("WorkspaceService.GetBacklinks", pageID);
   },
   /** GetDatabase loads a database by ID. */
   getDatabase(id: string): Promise<DatabaseDoc> {
@@ -164,17 +193,42 @@ export const WorkspaceService = {
   listDatabases(): Promise<DatabaseDoc[]> {
     return call("WorkspaceService.ListDatabases");
   },
+  /**
+   * ListTrash returns the roots of the trash, most recently deleted first. The
+   * subpages of a trashed page are not listed; they come back with it.
+   */
+  listTrash(): Promise<PageNode[]> {
+    return call("WorkspaceService.ListTrash");
+  },
   /** MovePage updates parentId and sortOrder of a page atomically. */
   movePage(id: string, newParentID: string, newSortOrder: number): Promise<void> {
     return call("WorkspaceService.MovePage", id, newParentID, newSortOrder);
   },
-  /** RebuildIndex scans all JSON files from disk and reconstructs the SQLite index. */
+  /** PurgePage permanently deletes a page together with all of its subpages. */
+  purgePage(id: string): Promise<void> {
+    return call("WorkspaceService.PurgePage", id);
+  },
+  /**
+   * RebuildIndex scans all JSON files from disk and reconstructs the SQLite
+   * index: pages, search, databases, database rows and page links.
+   */
   rebuildIndex(): Promise<void> {
     return call("WorkspaceService.RebuildIndex");
+  },
+  /** RenameDatabase updates the title of an existing database. */
+  renameDatabase(id: string, title: string): Promise<void> {
+    return call("WorkspaceService.RenameDatabase", id, title);
   },
   /** RenamePage updates the title of an existing page. */
   renamePage(id: string, newTitle: string): Promise<void> {
     return call("WorkspaceService.RenamePage", id, newTitle);
+  },
+  /**
+   * RestorePage takes a page out of the trash. If its parent is gone or trashed
+   * itself, the page returns to the top level so it is visible again.
+   */
+  restorePage(id: string): Promise<void> {
+    return call("WorkspaceService.RestorePage", id);
   },
   /** SavePageContent updates the blocks content of an existing page. */
   savePageContent(id: string, blocks: unknown): Promise<void> {
@@ -184,7 +238,10 @@ export const WorkspaceService = {
   saveSyncConfig(cfg: SyncConfig): Promise<void> {
     return call("WorkspaceService.SaveSyncConfig", cfg);
   },
-  /** SearchPages searches page titles and contents via SQLite FTS5. */
+  /**
+   * SearchPages searches the titles and contents of pages and database records
+   * and the titles of databases via SQLite FTS5. Trashed pages are not returned.
+   */
   searchPages(query: string): Promise<SearchResult[]> {
     return call("WorkspaceService.SearchPages", query);
   },
@@ -204,6 +261,13 @@ export const WorkspaceService = {
   updateDatabaseRowProperty(databaseID: string, rowID: string, title: string, properties: unknown): Promise<void> {
     return call("WorkspaceService.UpdateDatabaseRowProperty", databaseID, rowID, title, properties);
   },
+  /**
+   * UpdatePageMeta sets a page's icon (an emoji) and cover (a CSS gradient or an
+   * asset URL). An empty string clears the field.
+   */
+  updatePageMeta(id: string, icon: string, cover: string): Promise<PageDoc> {
+    return call("WorkspaceService.UpdatePageMeta", id, icon, cover);
+  },
   /** UploadAsset saves a base64 encoded asset and returns its full loopback URL. */
   uploadAsset(filename: string, base64Data: string): Promise<string> {
     return call("WorkspaceService.UploadAsset", filename, base64Data);
@@ -222,4 +286,9 @@ export const events = {
   databaseUpdated: event<string>("database_updated"),
   /** SyncStatusChanged event broadcast when sync state changes. */
   syncStatusChanged: event<SyncStatus>("sync_status_changed"),
+  /**
+   * SyncConflict event broadcast when a sync kept a local copy of a file that
+   * changed on both sides; it carries the name of the conflict file.
+   */
+  syncConflict: event<string>("sync_conflict"),
 } as const;

@@ -13,20 +13,31 @@ import (
 // UUID v4 pattern to prevent path traversal attacks.
 var uuidRegex = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 
+// ErrPageNotFound is returned when no page file exists for an ID.
+var ErrPageNotFound = errors.New("page not found")
+
 // PageDoc represents a document file stored on disk.
 type PageDoc struct {
-	ID        string          `json:"id"`
-	ParentID  string          `json:"parentId,omitempty"`
-	Title     string          `json:"title"`
-	Icon      string          `json:"icon,omitempty"`
-	Cover     string          `json:"cover,omitempty"`
-	SortOrder float64         `json:"sortOrder"`
+	ID        string  `json:"id"`
+	ParentID  string  `json:"parentId,omitempty"`
+	Title     string  `json:"title"`
+	Icon      string  `json:"icon,omitempty"`
+	Cover     string  `json:"cover,omitempty"`
+	SortOrder float64 `json:"sortOrder"`
 	// DatabaseID marks a page that is a database record: it opens as a full
 	// document but belongs to its database, never to the page tree.
-	DatabaseID string          `json:"databaseId,omitempty"`
+	DatabaseID string `json:"databaseId,omitempty"`
+	// Properties holds a database record's cell values keyed by column ID. It
+	// lives here, not only in the SQLite cache, so rows survive a cache wipe
+	// and travel with the page file during sync.
+	Properties json.RawMessage `json:"properties,omitempty"`
 	Blocks     json.RawMessage `json:"blocks,omitempty"`
-	CreatedAt  int64           `json:"createdAt"`
-	UpdatedAt  int64           `json:"updatedAt"`
+	// TrashedAt is the Unix-millisecond time the page was moved to the trash.
+	// Only the page that was deleted carries it; its descendants are hidden
+	// through their ancestor and keep a zero value.
+	TrashedAt int64 `json:"trashedAt,omitempty"`
+	CreatedAt int64 `json:"createdAt"`
+	UpdatedAt int64 `json:"updatedAt"`
 }
 
 // PageStore handles atomic file persistence for pages in data/pages/.
@@ -91,7 +102,7 @@ func (s *PageStore) LoadPage(id string) (PageDoc, error) {
 	data, err := os.ReadFile(targetPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return PageDoc{}, fmt.Errorf("page not found: %s", id)
+			return PageDoc{}, fmt.Errorf("%w: %s", ErrPageNotFound, id)
 		}
 		return PageDoc{}, fmt.Errorf("failed to read page file: %w", err)
 	}
@@ -99,6 +110,9 @@ func (s *PageStore) LoadPage(id string) (PageDoc, error) {
 	var doc PageDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return PageDoc{}, fmt.Errorf("corrupt page file json: %w", err)
+	}
+	if doc.ID != id {
+		return PageDoc{}, fmt.Errorf("corrupt page file: id %q does not match file name %s", doc.ID, id)
 	}
 
 	return doc, nil
@@ -140,6 +154,38 @@ func (s *PageStore) DeletePage(id string) error {
 	targetPath := filepath.Join(s.baseDir, id+".json")
 	if err := os.Remove(targetPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("failed to delete page file: %w", err)
+	}
+	return nil
+}
+
+// AdoptStrayPages moves page files that sit directly in fromDir into the
+// store's directory. An earlier layout wrote pages beside pages/ instead of
+// inside it; a file that would overwrite an existing page is left untouched.
+func (s *PageStore) AdoptStrayPages(fromDir string) error {
+	entries, err := os.ReadDir(fromDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("failed to read %s: %w", fromDir, err)
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if ValidateID(strings.TrimSuffix(name, ".json")) != nil {
+			continue
+		}
+
+		target := filepath.Join(s.baseDir, name)
+		if _, err := os.Stat(target); err == nil {
+			continue
+		}
+		if err := os.Rename(filepath.Join(fromDir, name), target); err != nil {
+			return fmt.Errorf("failed to move stray page %s: %w", name, err)
+		}
 	}
 	return nil
 }

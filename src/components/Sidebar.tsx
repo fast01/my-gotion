@@ -13,13 +13,20 @@ import {
   Settings,
   Search,
   Database,
-  MoreHorizontal,
+  Copy,
+  RotateCcw,
 } from "lucide-react";
-import { WorkspaceService, events, type PageNode, type DatabaseDoc } from "../mygo";
+import {
+  WorkspaceService,
+  events,
+  type PageNode,
+  type DatabaseDoc,
+} from "../mygo";
 import { usePageTree, useWorkspaceMutations } from "../hooks/useWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "./ThemeToggle";
 import { SyncStatusBadge } from "./sync/SyncStatusBadge";
+import { useToast } from "./ui/Toast";
 
 interface SidebarProps {
   selectedPageId: string | null;
@@ -42,6 +49,11 @@ export function Sidebar({
   const [filter, setFilter] = useState("");
   const [pagesExpanded, setPagesExpanded] = useState(true);
   const [databasesExpanded, setDatabasesExpanded] = useState(true);
+  const [trashExpanded, setTrashExpanded] = useState(false);
+  const [renamingDb, setRenamingDb] = useState<string | null>(null);
+  const [dbTitle, setDbTitle] = useState("");
+  const [confirmingDb, setConfirmingDb] = useState<string | null>(null);
+  const toast = useToast();
 
   const queryClient = useQueryClient();
   const { data: pageTree = [], isLoading } = usePageTree();
@@ -60,11 +72,81 @@ export function Sidebar({
     },
   });
 
+  const { data: trash = [] } = useQuery<PageNode[]>({
+    queryKey: ["trash"],
+    queryFn: () => WorkspaceService.listTrash(),
+  });
+
+  const refreshTree = () => {
+    void queryClient.invalidateQueries({ queryKey: ["pageTree"] });
+    void queryClient.invalidateQueries({ queryKey: ["trash"] });
+  };
+
+  const restorePage = useMutation({
+    mutationFn: (id: string) => WorkspaceService.restorePage(id),
+    onSuccess: () => {
+      refreshTree();
+      toast.show("Page restored", { tone: "success" });
+    },
+    onError: (err) => toast.show("Could not restore the page", { tone: "error", detail: String(err) }),
+  });
+
+  const purgePage = useMutation({
+    mutationFn: (id: string) => WorkspaceService.purgePage(id),
+    onSuccess: () => {
+      refreshTree();
+      toast.show("Page permanently deleted", { tone: "success" });
+    },
+    onError: (err) => toast.show("Could not delete the page", { tone: "error", detail: String(err) }),
+  });
+
+  const emptyTrash = useMutation({
+    mutationFn: () => WorkspaceService.emptyTrash(),
+    onSuccess: () => {
+      refreshTree();
+      toast.show("Trash emptied", { tone: "success" });
+    },
+    onError: (err) => toast.show("Could not empty the trash", { tone: "error", detail: String(err) }),
+  });
+
+  const duplicatePage = useMutation({
+    mutationFn: (id: string) => WorkspaceService.duplicatePage(id),
+    onSuccess: () => {
+      refreshTree();
+      toast.show("Page duplicated", { tone: "success" });
+    },
+    onError: (err) => toast.show("Could not duplicate the page", { tone: "error", detail: String(err) }),
+  });
+
+  const renameDatabase = useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) =>
+      WorkspaceService.renameDatabase(id, title),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["databases"] });
+    },
+  });
+
+  const deleteDatabase = useMutation({
+    mutationFn: (id: string) => WorkspaceService.deleteDatabase(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["databases"] });
+      toast.show("Database deleted", { tone: "success" });
+    },
+    onError: (err) => toast.show("Could not delete the database", { tone: "error", detail: String(err) }),
+  });
+
   useEffect(() => {
-    const unsub = events.databaseUpdated.on(() => {
+    const unsubDatabase = events.databaseUpdated.on(() => {
       void queryClient.invalidateQueries({ queryKey: ["databases"] });
     });
-    return unsub;
+    // A sync can delete pages from disk, which changes the trash too.
+    const unsubTree = events.treeUpdated.on(() => {
+      void queryClient.invalidateQueries({ queryKey: ["trash"] });
+    });
+    return () => {
+      unsubDatabase();
+      unsubTree();
+    };
   }, [queryClient]);
 
   const query = filter.trim().toLowerCase();
@@ -222,6 +304,7 @@ export function Sidebar({
                 }}
                 onRename={(id, title) => renamePage.mutate({ id, title })}
                 onDelete={(id) => deletePage.mutate(id)}
+                onDuplicate={(id) => duplicatePage.mutate(id)}
                 onMove={(id, newParentId, newSortOrder) =>
                   movePage.mutate({ id, newParentId, newSortOrder })
                 }
@@ -244,23 +327,150 @@ export function Sidebar({
               action={query ? undefined : { label: "Create a database", onClick: () => createDatabase.mutate() }}
             />
           ) : (
-            visibleDatabases.map((db) => (
-              <button
-                key={db.id}
-                type="button"
-                onClick={() => onSelectDatabase?.(db.id)}
-                className={`group relative flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[12.5px] transition-colors ${
-                  selectedDatabaseId === db.id
-                    ? "bg-[var(--sidebar-active)] font-medium text-[var(--foreground)]"
-                    : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
-                }`}
+            visibleDatabases.map((db) => {
+              const renaming = renamingDb === db.id;
+              const confirming = confirmingDb === db.id;
+              return (
+                <div
+                  key={db.id}
+                  onClick={() => !renaming && onSelectDatabase?.(db.id)}
+                  className={`group relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[12.5px] transition-colors ${
+                    selectedDatabaseId === db.id
+                      ? "bg-[var(--sidebar-active)] font-medium text-[var(--foreground)]"
+                      : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {selectedDatabaseId === db.id && (
+                    <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]" />
+                  )}
+                  <Table2 className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  {renaming ? (
+                    <input
+                      autoFocus
+                      value={dbTitle}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setDbTitle(e.target.value)}
+                      onBlur={() => {
+                        const next = dbTitle.trim();
+                        if (next && next !== db.title) renameDatabase.mutate({ id: db.id, title: next });
+                        setRenamingDb(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          const next = dbTitle.trim();
+                          if (next && next !== db.title) {
+                            renameDatabase.mutate({ id: db.id, title: next });
+                          }
+                          setRenamingDb(null);
+                        }
+                        if (e.key === "Escape") setRenamingDb(null);
+                      }}
+                      className="min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--background)] px-1 py-0 text-[12.5px] outline-none"
+                    />
+                  ) : confirming ? (
+                    <div className="flex min-w-0 flex-1 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <span className="truncate text-[11.5px] text-[var(--danger)]">Delete?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmingDb(null);
+                          deleteDatabase.mutate(db.id);
+                        }}
+                        className="rounded-[3px] bg-[var(--danger)] px-1.5 py-0.5 text-[10.5px] font-medium text-white"
+                      >
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDb(null)}
+                        className="rounded-[3px] px-1 py-0.5 text-[10.5px] text-[var(--muted)] hover:bg-[var(--sidebar-hover)]"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="truncate">{db.title || "Untitled Database"}</span>
+                      <div className="ml-auto flex shrink-0 items-center gap-px opacity-0 transition-opacity group-hover:opacity-100">
+                        <IconButton
+                          title="Rename"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDbTitle(db.title);
+                            setRenamingDb(db.id);
+                          }}
+                        >
+                          <Edit2 className="h-3 w-3" />
+                        </IconButton>
+                        <IconButton
+                          title="Delete database"
+                          danger
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmingDb(db.id);
+                          }}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </IconButton>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </Section>
+
+        <Section
+          label="Trash"
+          count={trash.length}
+          expanded={trashExpanded}
+          onToggle={() => setTrashExpanded((v) => !v)}
+          onAdd={() => {
+            if (trash.length === 0) return;
+            if (window.confirm(`Permanently delete ${trash.length} page(s)?`)) emptyTrash.mutate();
+          }}
+          addTitle="Empty trash"
+          addIcon={<Trash2 className="h-3.5 w-3.5" />}
+        >
+          {trash.length === 0 ? (
+            <EmptyHint text="Nothing in the trash" />
+          ) : (
+            trash.map((node) => (
+              <div
+                key={node.id}
+                className="group relative flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-[12.5px] text-[var(--foreground-soft)]"
               >
-                {selectedDatabaseId === db.id && (
-                  <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]" />
+                {node.icon ? (
+                  <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">{node.icon}</span>
+                ) : (
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted-faint)]" />
                 )}
-                <Table2 className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
-                <span className="truncate">{db.title || "Untitled Database"}</span>
-              </button>
+                <span className="truncate text-[var(--muted)] line-through decoration-[var(--border-strong)]">
+                  {node.title || "Untitled"}
+                </span>
+                <div className="ml-auto flex shrink-0 items-center gap-px opacity-0 transition-opacity group-hover:opacity-100">
+                  <IconButton
+                    title="Restore"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      restorePage.mutate(node.id);
+                    }}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                  </IconButton>
+                  <IconButton
+                    title="Delete permanently"
+                    danger
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      purgePage.mutate(node.id);
+                    }}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </IconButton>
+                </div>
+              </div>
             ))
           )}
         </Section>
@@ -292,6 +502,7 @@ function Section({
   onToggle,
   onAdd,
   addTitle,
+  addIcon,
   children,
 }: {
   label: string;
@@ -300,6 +511,7 @@ function Section({
   onToggle: () => void;
   onAdd: () => void;
   addTitle: string;
+  addIcon?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -324,7 +536,7 @@ function Section({
           className="rounded-[var(--radius-sm)] p-0.5 text-[var(--muted)] opacity-0 transition-all hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] group-hover:opacity-100"
           title={addTitle}
         >
-          <Plus className="h-3.5 w-3.5" />
+          {addIcon ?? <Plus className="h-3.5 w-3.5" />}
         </button>
       </div>
       {expanded && <div className="space-y-px">{children}</div>}
@@ -378,6 +590,7 @@ interface PageTreeItemProps {
   onCreateChild: (parentId: string) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
+  onDuplicate: (id: string) => void;
   onMove: (id: string, newParentId: string, newSortOrder: number) => void;
 }
 
@@ -392,6 +605,7 @@ function PageTreeItem({
   onCreateChild,
   onRename,
   onDelete,
+  onDuplicate,
   onMove,
 }: PageTreeItemProps) {
   const [expanded, setExpanded] = useState(depth === 0);
@@ -487,7 +701,11 @@ function PageTreeItem({
           <span className="w-3 shrink-0" />
         )}
 
-        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+        {node.icon ? (
+          <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">{node.icon}</span>
+        ) : (
+          <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+        )}
 
         {isEditing ? (
           <input
@@ -533,7 +751,16 @@ function PageTreeItem({
               <Edit2 className="h-3 w-3" />
             </IconButton>
             <IconButton
-              title="Delete"
+              title="Duplicate"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDuplicate(node.id);
+              }}
+            >
+              <Copy className="h-3 w-3" />
+            </IconButton>
+            <IconButton
+              title="Move to trash"
               danger
               onClick={(e) => {
                 e.stopPropagation();
@@ -561,6 +788,7 @@ function PageTreeItem({
                   onCreateChild={onCreateChild}
                   onRename={onRename}
                   onDelete={onDelete}
+                  onDuplicate={onDuplicate}
                   onMove={onMove}
                 />
               ),

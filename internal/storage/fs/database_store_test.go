@@ -1,7 +1,9 @@
 package fs
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -71,5 +73,57 @@ func TestDatabaseStore(t *testing.T) {
 	}
 	if len(afterDelete) != 0 {
 		t.Errorf("expected 0 databases after delete, got %d", len(afterDelete))
+	}
+}
+
+func TestNormalizeProperties(t *testing.T) {
+	cases := []struct {
+		name string
+		in   json.RawMessage
+		want string
+	}{
+		{"nil", nil, "{}"},
+		{"empty", json.RawMessage(""), "{}"},
+		{"null", json.RawMessage("null"), "{}"},
+		{"object", json.RawMessage("{\n  \"a\": 1,\n  \"b\": [true]\n}"), `{"a":1,"b":[true]}`},
+	}
+	for _, c := range cases {
+		got, err := NormalizeProperties(c.in)
+		if err != nil || string(got) != c.want {
+			t.Errorf("%s: got %q (err %v), want %q", c.name, got, err, c.want)
+		}
+	}
+
+	if _, err := NormalizeProperties(json.RawMessage(`{"a":`)); err == nil {
+		t.Errorf("invalid JSON should be rejected")
+	}
+}
+
+func TestDatabaseStoreIgnoresFilesWhoseIDDoesNotMatchTheirName(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewDatabaseStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	real := DatabaseDoc{ID: uuid.NewString(), Title: "Real", Columns: []ColumnDef{}, RowIDs: []string{}}
+	if err := store.SaveDatabase(real); err != nil {
+		t.Fatal(err)
+	}
+	copyID := uuid.NewString()
+	data, err := os.ReadFile(filepath.Join(dir, "databases", real.ID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "databases", copyID+".json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.LoadDatabase(copyID); err == nil {
+		t.Errorf("a file naming another database must not load")
+	}
+	all, err := store.ListDatabases()
+	if err != nil || len(all) != 1 || all[0].ID != real.ID {
+		t.Errorf("only the genuine database should be listed, got %+v (err %v)", all, err)
 	}
 }

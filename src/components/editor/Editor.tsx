@@ -5,7 +5,18 @@ import { getEditorExtensions } from "./extensions";
 import { createSlashSuggestionExtension, SuggestionState } from "./suggestion";
 import { SlashCommandMenu, CommandItem } from "./SlashCommandMenu";
 import { BlockHandle } from "./BlockHandle";
-import { WorkspaceService } from "../../mygo";
+import { BubbleToolbar } from "./BubbleToolbar";
+import { TableControls } from "./TableControls";
+import { PageLinkMenu } from "./PageLinkMenu";
+import { PageCover, PageIconPicker } from "./PageMeta";
+import {
+  createPageLinkSuggestionExtension,
+  insertPageLink,
+  type PageLinkItem,
+  type PageLinkSuggestionState,
+} from "./pageLinkSuggestion";
+import { WorkspaceService, events } from "../../mygo";
+import { useToast } from "../ui/Toast";
 import { useAutoSave } from "../../hooks/useAutoSave";
 import { Check, Loader2, AlertCircle } from "lucide-react";
 import "./editor.css";
@@ -15,22 +26,42 @@ interface EditorProps {
   initialContent?: unknown;
   title: string;
   onTitleChange?: (newTitle: string) => void;
+  /** Called when a page-link chip is clicked. */
+  onNavigatePage?: (id: string) => void;
+  /** Page emoji, shown next to the title. */
+  icon?: string;
+  /** Page cover: a CSS gradient. */
+  cover?: string;
+  onMetaChange?: (icon: string, cover: string) => void;
 }
 
-export function Editor({ pageId, initialContent, title, onTitleChange }: EditorProps) {
+export function Editor({
+  pageId,
+  initialContent,
+  title,
+  onTitleChange,
+  onNavigatePage,
+  icon,
+  cover,
+  onMetaChange,
+}: EditorProps) {
   const [suggestionState, setSuggestionState] = useState<SuggestionState | null>(null);
+  const [pageLinkState, setPageLinkState] = useState<PageLinkSuggestionState | null>(null);
+  const onNavigatePageRef = useRef(onNavigatePage);
+  onNavigatePageRef.current = onNavigatePage;
   const onKeyDownRef = useRef<((props: SuggestionKeyDownProps) => boolean) | null>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
 
   const extensions = useMemo(() => {
-    const baseExtensions = getEditorExtensions();
+    const baseExtensions = getEditorExtensions({ onNavigatePage: (id) => onNavigatePageRef.current?.(id) });
     const slashExtension = createSlashSuggestionExtension({
       onStateChange: (stateOrFn) => {
         setSuggestionState(stateOrFn);
       },
       onKeyDownRef,
     });
-    return [...baseExtensions, slashExtension];
+    const pageLinkExtension = createPageLinkSuggestionExtension({ onStateChange: setPageLinkState });
+    return [...baseExtensions, slashExtension, pageLinkExtension];
   }, []);
 
   const parsedInitialContent = useMemo(() => {
@@ -151,6 +182,36 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
   }, [pageId, editor, parsedInitialContent]);
 
   const { saveStatus } = useAutoSave(pageId, editor);
+  const saveStatusRef = useRef(saveStatus);
+  saveStatusRef.current = saveStatus;
+  const toast = useToast();
+
+  // A sync can replace this page on disk while it is open. Reload when the
+  // editor has nothing unsaved; never clobber edits in progress.
+  useEffect(() => {
+    if (!editor) return;
+    const off = events.pageUpdated.on(async (id) => {
+      if (id !== pageId) return;
+      if (saveStatusRef.current !== "saved") {
+        toast.show("This page changed on another device", {
+          tone: "error",
+          detail: "Your unsaved edits were kept. Reload the page to see the other version.",
+          duration: 10000,
+        });
+        return;
+      }
+      try {
+        const doc = await WorkspaceService.getPage(pageId);
+        if (!doc?.blocks) return;
+        const next = JSON.stringify(doc.blocks);
+        if (next === JSON.stringify(editor.getJSON())) return;
+        editor.commands.setContent(JSON.parse(next), { emitUpdate: false });
+      } catch {
+        // The page may have been trashed or purged; the tree already reflects it.
+      }
+    });
+    return off;
+  }, [editor, pageId, toast]);
 
   const handleSelectCommand = (item: CommandItem) => {
     if (editor && suggestionState?.range) {
@@ -159,22 +220,36 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
     }
   };
 
+  const handleSelectPageLink = (item: PageLinkItem) => {
+    if (editor && pageLinkState?.range) {
+      insertPageLink(editor, pageLinkState.range, item);
+      setPageLinkState(null);
+    }
+  };
+
   return (
     <div className="relative w-full" ref={editorContainerRef}>
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <textarea
-          value={title}
-          onChange={(e) => onTitleChange?.(e.target.value)}
-          onInput={(e) => {
-            const el = e.currentTarget;
-            el.style.height = "auto";
-            el.style.height = `${el.scrollHeight}px`;
-          }}
-          placeholder="Untitled"
-          rows={1}
-          spellCheck={false}
-          className="w-full resize-none overflow-hidden border-none bg-transparent text-[32px] font-bold leading-[1.2] tracking-[-0.025em] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-faint)]"
-        />
+      {onMetaChange && (
+        <PageCover icon={icon} cover={cover} onChange={onMetaChange} />
+      )}
+
+      <div className="group/page mb-6 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          {onMetaChange && <PageIconPicker icon={icon} cover={cover} onChange={onMetaChange} />}
+          <textarea
+            value={title}
+            onChange={(e) => onTitleChange?.(e.target.value)}
+            onInput={(e) => {
+              const el = e.currentTarget;
+              el.style.height = "auto";
+              el.style.height = `${el.scrollHeight}px`;
+            }}
+            placeholder="Untitled"
+            rows={1}
+            spellCheck={false}
+            className="w-full resize-none overflow-hidden border-none bg-transparent text-[32px] font-bold leading-[1.2] tracking-[-0.025em] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-faint)]"
+          />
+        </div>
 
         <SaveIndicator status={saveStatus} />
       </div>
@@ -182,6 +257,8 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
       <div className="relative min-h-[280px]">
         <BlockHandle editor={editor} />
         <EditorContent editor={editor} />
+        {editor && <BubbleToolbar editor={editor} />}
+        {editor && <TableControls editor={editor} />}
       </div>
 
       {suggestionState?.isOpen && editor && (
@@ -195,6 +272,10 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
           onClose={() => setSuggestionState(null)}
           onSelect={handleSelectCommand}
         />
+      )}
+
+      {pageLinkState && editor && (
+        <PageLinkMenu state={pageLinkState} onSelect={handleSelectPageLink} onClose={() => setPageLinkState(null)} />
       )}
     </div>
   );

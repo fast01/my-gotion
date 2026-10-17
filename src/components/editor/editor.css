@@ -275,3 +275,131 @@
   height: auto;
   border-radius: var(--radius-md);
 }
+
+/* Tables */
+.ProseMirror .tableWrapper {
+  overflow-x: auto;
+  margin: 0.8em 0;
+}
+
+.ProseMirror table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.ProseMirror th,
+.ProseMirror td {
+  position: relative;
+  min-width: 5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  vertical-align: top;
+  box-sizing: border-box;
+}
+
+.ProseMirror th {
+  background-color: var(--background-subtle);
+  font-weight: 600;
+  text-align: left;
+}
+
+.ProseMirror td > p,
+.ProseMirror th > p {
+  margin: 0;
+}
+
+.ProseMirror .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--accent-soft);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Toggle block */
+.ProseMirror .toggle-block {
+  position: relative;
+  margin: 0.4em 0;
+}
+
+.ProseMirror .toggle-arrow {
+  position: absolute;
+  top: 0.32em;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ProseMirror .toggle-arrow:hover {
+  background-color: var(--sidebar-hover);
+}
+
+.ProseMirror .toggle-arrow svg {
+  transition: transform 0.12s ease;
+}
+
+.ProseMirror .toggle-block[data-open="true"] > .toggle-arrow svg {
+  transform: rotate(90deg);
+}
+
+.ProseMirror .toggle-body {
+  padding-left: 1.6rem;
+}
+
+.ProseMirror .toggle-summary {
+  min-height: 1.7em;
+}
+
+.ProseMirror .toggle-summary.is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-faint);
+  pointer-events: none;
+}
+
+.ProseMirror .toggle-content {
+  padding-left: 0.2rem;
+}
+
+.ProseMirror .toggle-block[data-open="false"] .toggle-content {
+  display: none;
+}
+
+/* Page link chip */
+.ProseMirror .page-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0 0.3em;
+  border-radius: var(--radius-sm);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--foreground);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.1s ease;
+}
+
+.ProseMirror .page-link:hover,
+.ProseMirror .page-link.is-selected {
+  background-color: var(--sidebar-hover);
+}
+
+.ProseMirror .page-link-icon {
+  width: 0.95em;
+  height: 0.95em;
+  color: var(--muted);
+  flex-shrink: 0;
+}

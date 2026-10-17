@@ -118,7 +118,7 @@ func TestWorkspaceService(t *testing.T) {
 	}
 
 	// 4e. Test UploadAsset
-	assetURL, err := svc.UploadAsset("sample.png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=");
+	assetURL, err := svc.UploadAsset("sample.png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=")
 	if err != nil {
 		t.Fatalf("UploadAsset failed: %v", err)
 	}

@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { WorkspaceService, type DatabaseDoc, type DatabaseRow, type PageDoc } from "./mygo";
+import {
+  WorkspaceService,
+  events,
+  type DatabaseDoc,
+  type DatabaseRow,
+  type PageDoc,
+  type SearchResult,
+} from "./mygo";
 import { Sidebar } from "./components/Sidebar";
 import { Editor } from "./components/editor/Editor";
 import { QuickSearchModal } from "./components/search/QuickSearchModal";
@@ -8,6 +15,8 @@ import { DatabaseView } from "./components/database/DatabaseView";
 import { RowDetailPage } from "./components/database/RowDetailPage";
 import { SyncSettingsModal } from "./components/sync/SyncSettingsModal";
 import { useWorkspaceMutations } from "./hooks/useWorkspace";
+import { Backlinks } from "./components/Backlinks";
+import { useToast } from "./components/ui/Toast";
 import { Search, ChevronRight, FileText, Table2, Plus, Sparkles } from "lucide-react";
 
 type View =
@@ -24,6 +33,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const queryClient = useQueryClient();
+  const toast = useToast();
   const { renamePage, createPage } = useWorkspaceMutations();
 
   const createDatabase = useMutation({
@@ -45,7 +55,11 @@ export function App() {
     enabled: Boolean(pageId),
   });
 
-  const { data: activeDatabase, refetch: refetchDatabase } = useQuery<DatabaseDoc | null>({
+  const {
+    data: activeDatabase,
+    isLoading: isDatabaseLoading,
+    refetch: refetchDatabase,
+  } = useQuery<DatabaseDoc | null>({
     queryKey: ["database", databaseId],
     queryFn: () => (databaseId ? WorkspaceService.getDatabase(databaseId) : null),
     enabled: Boolean(databaseId),
@@ -73,11 +87,65 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    const offConflict = events.syncConflict.on((name) => {
+      toast.show("Sync conflict", {
+        tone: "error",
+        detail: `Both sides changed ${name}. The local version was kept as a conflict copy next to it.`,
+        duration: 12000,
+      });
+    });
+    const offPage = events.pageUpdated.on((id) => {
+      void queryClient.invalidateQueries({ queryKey: ["backlinks", id] });
+    });
+    return () => {
+      offConflict();
+      offPage();
+    };
+  }, [toast, queryClient]);
+
   const openPage = useCallback((id: string) => setView({ kind: "page", pageId: id }), []);
   const openDatabase = useCallback(
     (id: string) => setView({ kind: "database", databaseId: id }),
     [],
   );
+
+  const openResult = useCallback(
+    (hit: SearchResult) => {
+      if (hit.kind === "database" && hit.id) {
+        openDatabase(hit.id);
+      } else if (hit.kind === "row" && hit.databaseId) {
+        setView({ kind: "row", databaseId: hit.databaseId, rowId: hit.id });
+      } else {
+        openPage(hit.id);
+      }
+    },
+    [openDatabase, openPage],
+  );
+
+  const deleteDatabase = useMutation({
+    mutationFn: (id: string) => WorkspaceService.deleteDatabase(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["databases"] });
+      setView({ kind: "empty" });
+      toast.show("Database deleted", { tone: "success" });
+    },
+    onError: (err) => {
+      toast.show("Could not delete the database", { tone: "error", detail: String(err) });
+    },
+  });
+
+  const updatePageMeta = useMutation({
+    mutationFn: ({ id, icon, cover }: { id: string; icon: string; cover: string }) =>
+      WorkspaceService.updatePageMeta(id, icon, cover),
+    onSuccess: (doc) => {
+      queryClient.setQueryData(["page", doc.id], doc);
+      void queryClient.invalidateQueries({ queryKey: ["pageTree"] });
+    },
+    onError: (err) => {
+      toast.show("Could not update the page icon", { tone: "error", detail: String(err) });
+    },
+  });
 
   const breadcrumb =
     view.kind === "page"
@@ -154,6 +222,11 @@ export function App() {
               />
             </div>
           )}
+          {view.kind === "database" && !activeDatabase && !isDatabaseLoading && (
+            <div className="mx-auto max-w-md px-8 py-24 text-center text-[13px] leading-relaxed text-[var(--muted)]">
+              This database could not be found. It may have been deleted.
+            </div>
+          )}
           {view.kind === "database" && activeDatabase && (
             <div className="mx-auto w-full max-w-5xl px-8 py-10">
               <DatabaseView
@@ -166,6 +239,13 @@ export function App() {
                   void refetchDatabase();
                   void refetchRows();
                 }}
+                onRenameDatabase={(title) => {
+                  void WorkspaceService.renameDatabase(activeDatabase.id, title).then(() => {
+                    void refetchDatabase();
+                    void queryClient.invalidateQueries({ queryKey: ["databases"] });
+                  });
+                }}
+                onDeleteDatabase={() => deleteDatabase.mutate(activeDatabase.id)}
               />
             </div>
           )}
@@ -180,10 +260,17 @@ export function App() {
                   pageId={activePage.id}
                   title={activePage.title}
                   initialContent={activePage.blocks}
+                  icon={activePage.icon}
+                  cover={activePage.cover}
                   onTitleChange={(newTitle) => {
                     renamePage.mutate({ id: activePage.id, title: newTitle });
                   }}
+                  onNavigatePage={openPage}
+                  onMetaChange={(icon, cover) =>
+                    updatePageMeta.mutate({ id: activePage.id, icon, cover })
+                  }
                 />
+                <Backlinks pageId={activePage.id} onNavigate={openPage} />
               </div>
             ) : (
               <div className="mx-auto max-w-md px-8 py-24 text-center text-[13px] leading-relaxed text-[var(--muted)]">
@@ -193,7 +280,7 @@ export function App() {
         </main>
       </div>
 
-      <QuickSearchModal open={searchOpen} onOpenChange={setSearchOpen} onSelectPage={openPage} />
+      <QuickSearchModal open={searchOpen} onOpenChange={setSearchOpen} onSelectResult={openResult} />
       <SyncSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
