@@ -1,76 +1,62 @@
 # Requirements: MyGotion
 
-**Defined:** 2026-10-15  
+**Defined:** 2026-10-17
+**Milestone:** v1.1 能力补齐
 **Core Value:** 离线可用、数据自主可控的块级文档与数据库体验，结合零冲突风险的 WebDAV 文件级无缝增量同步。
 
 ---
 
-## v1 Requirements
+## v1.1 Requirements
 
-### Core Foundation & Storage
+### Data Portability & Backup
 
-- [x] **CORE-01**: User can launch the desktop application window with native styling and fast startup (<100ms) on Linux, macOS, and Windows.
-- [x] **CORE-02**: System stores pages and databases as individual, human-inspectable JSON files in `data/pages/<id>.json` and `data/databases/<id>.json` using atomic writes.
-- [x] **CORE-03**: System automatically indexes document metadata and block content into a local pure-Go SQLite database (`cache.db`) for high-speed projection queries.
-- [x] **CORE-04**: User can trigger a "Rebuild Index" action to completely regenerate the SQLite cache from the disk JSON files in the event of cache corruption.
+- [ ] **PORT-01**: User can export a single page as Markdown, including YAML frontmatter (`id`, `title`, `created`, `updated`, `icon`) and asset references rewritten to relative `./assets/<hash>.<ext>` paths.
+- [ ] **PORT-02**: User can export a page subtree or the whole workspace as a ZIP of Markdown files that mirrors the page hierarchy, with every referenced asset bundled once under `assets/`.
+- [ ] **PORT-03**: User can export a single page or subtree as standalone HTML rendered from the block JSON with the editor schema, without mounting a headless editor.
+- [ ] **PORT-04**: User can import one or more Markdown files as new pages; headings, lists, task lists, code fences, blockquotes, tables, and images map to native blocks, and unsupported syntax degrades to text or a fenced code block without losing content.
+- [ ] **PORT-05**: User can write a whole-workspace ZIP backup (pages, databases, assets) to a location outside the synced data root, so backup files never enter WebDAV sync.
+- [ ] **PORT-06**: User can restore a workspace from a backup ZIP; the archive is validated, path traversal is rejected, existing data is replaced atomically, and the SQLite projection is rebuilt.
+- [ ] **PORT-07**: Export, import, backup, and restore run in the Go backend with progress reporting and run off the UI thread; a large workspace never freezes the window.
 
-### Document & Block Editor
+### Database Views
 
-- [x] **EDIT-01**: User can create and format standard blocks: Paragraph, Heading 1, Heading 2, Heading 3, and Divider.
-- [x] **EDIT-02**: User can create interactive Todo items with checkboxes that toggle completion state and persist to document JSON.
-- [x] **EDIT-03**: User can create Bulleted and Numbered lists with automatic indentation and list continuation on Enter.
-- [x] **EDIT-04**: User can insert Code blocks with syntax highlighting and a quick-copy button.
-- [x] **EDIT-05**: User can insert Blockquote and Callout blocks with customizable icon/color highlights.
-- [x] **EDIT-06**: User can apply inline text formatting: Bold, Italic, Strikethrough, Inline Code, Link, and Text Highlight.
-- [x] **EDIT-07**: User can type `/` to open a fuzzy-searchable Slash Command menu to insert any block type using keyboard or mouse.
-- [x] **EDIT-08**: User can hover over any block to reveal a 6-dot drag handle (`:::`) to drag-and-drop reorder blocks.
-- [x] **EDIT-09**: User can insert local images into documents, which are automatically copied into the local `data/assets/` directory and referenced via asset IDs.
-- [x] **EDIT-10**: Editor preserves keystrokes during CJK IME composition without prematurely committing or jumping the caret.
+- [ ] **DATA-07**: User can save multiple named views per database (type, filters, sorts, grouping, visible columns) inside the database document so views sync with the database.
+- [ ] **DATA-08**: User can add a Kanban view grouped by a Select column, drag cards between groups to change their value, and reorder cards within a group without rewriting every row's sort order.
+- [ ] **DATA-09**: User can add a Calendar view keyed on a Date column, navigate months, and see rows without a date in a separate area; date-only values never shift by timezone.
+- [ ] **DATA-10**: User can add a Gallery view showing row cards with an optional cover column.
+- [ ] **DATA-11**: User can switch between a database's views via tabs and set a default view; the active view, column widths, and transient search stay device-local and are not written to synced JSON.
+- [ ] **DATA-12**: A view whose filter, sort, or grouping references a deleted column or option degrades safely instead of erroring, and the UI can clear the dangling condition.
 
-### Workspace & Search
+### Advanced Editor Blocks
 
-- [x] **WORK-01**: User can view a collapsible sidebar displaying an infinite recursive tree of pages in the workspace.
-- [x] **WORK-02**: User can create new root pages and nested sub-pages, rename page titles, and delete pages.
-- [x] **WORK-03**: User can drag and drop pages in the sidebar to reorder them or nest them under other pages.
-- [x] **WORK-04**: User can press `Cmd+K` / `Ctrl+P` to open a Quick Search dialog to perform instant full-text search across all page titles and block contents using SQLite FTS5.
-- [x] **WORK-05**: User can switch between Light, Dark, and System color themes with consistent styling across sidebar, editor, and dialogs.
+- [ ] **EDIT-11**: Unknown block types are preserved rather than dropped: pages carry a schema version, and an older client keeps unknown nodes intact when it saves the page.
+- [ ] **EDIT-12**: User can type `@` to mention a page or a date; page mentions render as inline chips, navigate on click, and count as backlinks.
+- [ ] **EDIT-13**: User can insert a Table of Contents block that lists the page's headings and scrolls to them on click.
+- [ ] **EDIT-14**: User can insert bookmark and embed blocks from a URL; the block stores title/description/icon locally (no background network fetch) and degrades to a plain link when metadata is absent.
+- [ ] **EDIT-15**: User can insert PDF, video, and audio blocks that stream from the local asset server, including seeking within media.
+- [ ] **EDIT-16**: User can lay blocks out in columns; the layout collapses to a single column on narrow windows.
+- [ ] **EDIT-17**: User can write inline and block math with KaTeX rendered offline; invalid TeX shows an error state without breaking the document.
+- [ ] **EDIT-18**: User can insert a Mermaid diagram block that renders locally in strict security mode, with the rendered SVG sanitized and the library loaded lazily.
+- [ ] **EDIT-19**: User can create a synced block whose content is shared by reference; editing one instance updates the others, and circular references are rejected.
 
-### Database Table
+### Organization & Workspaces
 
-- [x] **DATA-01**: User can create inline and full-page Database Table views within the workspace.
-- [x] **DATA-02**: User can define and configure columns with types: Text, Number, Select (single-tag), Date, and Checkbox.
-- [x] **DATA-03**: User can add new rows, edit cell values inline, and delete rows in the Table view.
-- [x] **DATA-04**: User can sort table rows by any column in ascending or descending order powered by SQLite JSON queries.
-- [x] **DATA-05**: User can filter table rows using basic condition filters (equals, contains, is checked, date range).
-- [x] **DATA-06**: User can open any database row as an independent sub-page containing a full block editor.
-
-### Sync & Assets
-
-- [x] **SYNC-01**: User can configure WebDAV connection parameters (Server URL, Username, Password/Token) and run a connection test.
-- [x] **SYNC-02**: System performs debounced auto-synchronization (3–5 seconds after local edit) to upload modified JSON files and assets to WebDAV.
-- [x] **SYNC-03**: User can click a manual "Sync Now" button in the status bar to immediately pull remote updates and push local changes.
-- [x] **SYNC-04**: User can view the current sync status in the application header/status bar (`Synced`, `Syncing`, `Offline`, `Error`).
-- [x] **SYNC-05**: System detects concurrent multi-device conflicting edits and forks the remote version into `<id>.conflict-<device>-<timestamp>.json` without destroying local edits.
-- [x] **SYNC-06**: System synchronizes binary attachments in `data/assets/` via a dedicated queue with content-hash deduplication.
+- [ ] **WORK-06**: User can star pages; starred pages appear in a pinned sidebar section and survive restarts.
+- [ ] **WORK-07**: User can open a "Recent" list of recently visited pages; it is stored device-locally and never written into synced page files.
+- [ ] **WORK-08**: User can save a page as a template and create a new page from a template; every page, block, row, and asset reference is re-created with fresh identifiers.
+- [ ] **WORK-09**: User can create, rename, and switch between multiple workspaces, each with its own data root, index, assets, and WebDAV configuration; switching tears down and re-initializes those subsystems safely.
 
 ---
 
-## v2 Requirements
+## Future Requirements
 
-### Advanced Editor & Linking
+Deferred to a later milestone:
 
-- **EDIT-v2-01**: Bi-directional page linking (`[[Page Name]]`) with an automated backlinks section at the bottom of pages.
-- **EDIT-v2-02**: Math equation blocks ($$ and inline $) powered by KaTeX.
-
-### Advanced Database
-
-- **DATA-v2-01**: Multi-view database support: Kanban Board, Calendar, and Gallery views.
-- **DATA-v2-02**: Calculated Rollup and Formula properties across related databases.
-
-### Extended Storage & Export
-
-- **SYNC-v2-01**: Native GitHub repository storage provider backend (using GitHub Contents API or git commit/push).
-- **EXP-v2-01**: Markdown and HTML bulk export/import for complete data portability.
+- **DATA-v2-02**: Relation, Rollup, and Formula properties across databases.
+- **ORG-v2-01**: Page comments and discussion threads.
+- **ORG-v2-02**: Page version history and snapshot restore.
+- **SYNC-v2-01**: GitHub repository storage provider via the StorageProvider interface.
+- **PLAT-v2-01**: Windows/macOS packaging verification and auto-update.
 
 ---
 
@@ -79,9 +65,9 @@
 | Feature | Reason |
 |---------|--------|
 | Real-time multi-cursor collaboration rooms | High server & networking complexity; contradicts offline-first single-user desktop focus. |
-| Complex formula engine & cross-table rollups | Premature optimization in V1; adds excessive schema complexity before core table UX stabilizes. |
 | Mandatory cloud account login / auth | Violates pure local-first zero-cloud lock-in philosophy. |
 | Raw embedded Git repository engine (`libgit2`) | High risk of file-level merge conflicts and WebDAV repository corruption for non-technical users. |
+| Background link-preview fetching | Requires network calls the offline-first model does not guarantee; bookmarks keep user-supplied metadata instead. |
 
 ---
 
@@ -91,43 +77,4 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CORE-01 | Phase 1 | Complete |
-| CORE-02 | Phase 1 | Complete |
-| CORE-03 | Phase 1 | Complete |
-| CORE-04 | Phase 1 | Complete |
-| EDIT-01 | Phase 2 | Complete |
-| EDIT-02 | Phase 2 | Complete |
-| EDIT-03 | Phase 2 | Complete |
-| EDIT-04 | Phase 2 | Complete |
-| EDIT-05 | Phase 2 | Complete |
-| EDIT-06 | Phase 2 | Complete |
-| EDIT-07 | Phase 2 | Complete |
-| EDIT-08 | Phase 2 | Complete |
-| EDIT-09 | Phase 3 | Complete |
-| EDIT-10 | Phase 2 | Complete |
-| WORK-01 | Phase 1 | Complete |
-| WORK-02 | Phase 1 | Complete |
-| WORK-03 | Phase 3 | Complete |
-| WORK-04 | Phase 3 | Complete |
-| WORK-05 | Phase 1 | Complete |
-| DATA-01 | Phase 4 | Complete |
-| DATA-02 | Phase 4 | Complete |
-| DATA-03 | Phase 4 | Complete |
-| DATA-04 | Phase 4 | Complete |
-| DATA-05 | Phase 4 | Complete |
-| DATA-06 | Phase 4 | Complete |
-| SYNC-01 | Phase 5 | Complete |
-| SYNC-02 | Phase 5 | Complete |
-| SYNC-03 | Phase 5 | Complete |
-| SYNC-04 | Phase 5 | Complete |
-| SYNC-05 | Phase 5 | Complete |
-| SYNC-06 | Phase 5 | Complete |
-
-**Coverage:**
-- v1 requirements: 31 total
-- Mapped to phases: 31
-- Unmapped: 0 ✓
-
----
-*Requirements defined: 2026-10-15*  
-*Last updated: 2026-10-15 after initial definition*
+| *(to be filled by the roadmap)* | | |
