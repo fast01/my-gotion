@@ -70,6 +70,7 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		title TEXT NOT NULL,
 		icon TEXT,
 		sort_order REAL NOT NULL DEFAULT 0,
+		database_id TEXT,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
@@ -105,6 +106,13 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		return nil, fmt.Errorf("failed to create schema: %w", err)
 	}
 
+	// Older caches predate the database_id column; add it in place.
+	if _, err := db.Exec("ALTER TABLE pages_index ADD COLUMN database_id TEXT"); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column name") {
+		db.Close()
+		return nil, fmt.Errorf("failed to migrate pages_index: %w", err)
+	}
+
 	return &SQLiteIndex{db: db}, nil
 }
 
@@ -116,16 +124,21 @@ func (idx *SQLiteIndex) Close() error {
 // UpsertPage inserts or updates a page record in pages_index.
 func (idx *SQLiteIndex) UpsertPage(p fs.PageDoc) error {
 	query := `
-	INSERT INTO pages_index (id, parent_id, title, icon, sort_order, created_at, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?)
+	INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		parent_id = excluded.parent_id,
 		title = excluded.title,
 		icon = excluded.icon,
 		sort_order = excluded.sort_order,
+		database_id = excluded.database_id,
 		updated_at = excluded.updated_at;
 	`
-	_, err := idx.db.Exec(query, p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, p.CreatedAt, p.UpdatedAt)
+	var dbID sql.NullString
+	if p.DatabaseID != "" {
+		dbID = sql.NullString{String: p.DatabaseID, Valid: true}
+	}
+	_, err := idx.db.Exec(query, p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, dbID, p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to upsert page index: %w", err)
 	}
@@ -351,9 +364,12 @@ func ExtractPlainText(blocks json.RawMessage) string {
 
 // GetPageTree returns all pages structured as a recursive tree.
 func (idx *SQLiteIndex) GetPageTree() ([]PageNode, error) {
+	// Row pages are real documents that belong to a database, so they never
+	// appear in the page tree.
 	rows, err := idx.db.Query(`
 		SELECT id, parent_id, title, icon, sort_order, created_at, updated_at
 		FROM pages_index
+		WHERE database_id IS NULL
 		ORDER BY sort_order ASC, created_at ASC
 	`)
 	if err != nil {
@@ -410,8 +426,8 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc) error {
 	}
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO pages_index (id, parent_id, title, icon, sort_order, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?);
+		INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare insert: %w", err)
@@ -428,7 +444,11 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc) error {
 	defer ftsStmt.Close()
 
 	for _, p := range pages {
-		if _, err := stmt.Exec(p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, p.CreatedAt, p.UpdatedAt); err != nil {
+		var dbID sql.NullString
+		if p.DatabaseID != "" {
+			dbID = sql.NullString{String: p.DatabaseID, Valid: true}
+		}
+		if _, err := stmt.Exec(p.ID, p.ParentID, p.Title, p.Icon, p.SortOrder, dbID, p.CreatedAt, p.UpdatedAt); err != nil {
 			return fmt.Errorf("failed to insert page %s: %w", p.ID, err)
 		}
 		plainText := ExtractPlainText(p.Blocks)

@@ -40,38 +40,37 @@ export function SyncStatusBadge({ onClick }: SyncStatusBadgeProps) {
     return new Date(timestamp).toLocaleTimeString();
   };
 
+  const { state } = currentStatus;
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--sidebar-hover)] transition-colors cursor-pointer select-none"
-      title={`WebDAV: ${currentStatus.message}`}
+      title={currentStatus.message || "WebDAV sync"}
+      className="flex max-w-full items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
     >
-      {currentStatus.state === "syncing" && (
+      {state === "syncing" ? (
         <>
-          <RefreshCw className="w-3 h-3 text-[var(--accent)] animate-spin" />
-          <span className="text-[var(--accent)]">Syncing...</span>
+          <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]" />
+          <span className="truncate text-[var(--accent)]">Syncing</span>
         </>
-      )}
-
-      {currentStatus.state === "synced" && (
+      ) : state === "offline" ? (
         <>
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span className="text-[var(--muted)]">{formatLastSync(currentStatus.lastSyncTime)}</span>
+          <CloudOff className="h-3 w-3 shrink-0" />
+          <span className="truncate">Offline</span>
         </>
-      )}
-
-      {currentStatus.state === "offline" && (
+      ) : state === "error" ? (
         <>
-          <CloudOff className="w-3 h-3 text-[var(--muted)]" />
-          <span className="text-[var(--muted)]">Offline</span>
+          <AlertCircle className="h-3 w-3 shrink-0 text-[var(--danger)]" />
+          <span className="truncate text-[var(--danger)]">Sync error</span>
         </>
-      )}
-
-      {currentStatus.state === "error" && (
+      ) : (
         <>
-          <AlertCircle className="w-3 h-3 text-rose-500" />
-          <span className="text-rose-500">Sync Error</span>
+          <span
+            className="h-[6px] w-[6px] shrink-0 rounded-full"
+            style={{ backgroundColor: currentStatus.lastSyncTime ? "var(--success)" : "var(--muted-faint)" }}
+          />
+          <span className="truncate">{formatLastSync(currentStatus.lastSyncTime)}</span>
         </>
       )}
     </button>

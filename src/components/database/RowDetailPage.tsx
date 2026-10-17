@@ -102,62 +102,55 @@ export function RowDetailPage({
   const title = currentRow?.title || pageDoc?.title || "Untitled";
 
   return (
-    <div className="w-full space-y-6">
-      {/* Top Breadcrumb Navigation */}
-      <div className="flex items-center gap-2 text-xs text-[var(--muted)] pb-2 border-b border-[var(--border)]">
+    <div className="w-full">
+      <div className="mb-6 flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-1 hover:text-[var(--foreground)] cursor-pointer"
+          className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-0.5 transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
+          <ArrowLeft className="h-3 w-3" />
           <span>{database.title}</span>
         </button>
-        <span>/</span>
-        <span className="text-[var(--foreground)] font-medium truncate">{title}</span>
+        <span className="text-[var(--muted-faint)]">/</span>
+        <span className="truncate font-medium text-[var(--foreground)]">{title}</span>
       </div>
 
-      {/* Properties Metadata Panel */}
-      <div className="bg-[var(--sidebar-bg)] border border-[var(--border)] rounded-lg p-3 space-y-2 max-w-lg">
-        <div className="text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider pb-1 border-b border-[var(--border)]">
+      <div className="mb-6 max-w-lg space-y-1.5 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--background-subtle)] px-3 py-2.5">
+        <div className="pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">
           Properties
         </div>
 
-        <div className="space-y-1.5">
-          {database.columns
-            .filter((c) => c.id !== "title")
-            .map((col) => {
-              const Icon = TYPE_ICONS[col.type] || Type;
-              const val = parsedProps[col.id];
-              return (
-                <div key={col.id} className="flex items-center text-xs">
-                  <div className="w-28 flex items-center gap-1.5 text-[var(--muted)] shrink-0">
-                    <Icon className="w-3.5 h-3.5" />
-                    <span className="truncate">{col.name}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <PropertyCell
-                      column={col}
-                      value={val}
-                      onChange={(newVal) => void handleUpdateProperty(col.id, newVal)}
-                    />
-                  </div>
+        {database.columns
+          .filter((c) => c.id !== "title")
+          .map((col) => {
+            const Icon = TYPE_ICONS[col.type] || Type;
+            const val = parsedProps[col.id];
+            return (
+              <div key={col.id} className="flex items-center gap-2">
+                <div className="flex w-[7.5rem] shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{col.name}</span>
                 </div>
-              );
-            })}
-        </div>
+                <div className="min-w-0 flex-1">
+                  <PropertyCell
+                    column={col}
+                    value={val}
+                    onChange={(newVal) => void handleUpdateProperty(col.id, newVal)}
+                  />
+                </div>
+              </div>
+            );
+          })}
       </div>
 
-      {/* Page Body Editor */}
-      <div className="pt-2">
-        <Editor
-          key={rowId}
-          pageId={rowId}
-          title={title}
-          initialContent={pageDoc?.blocks}
-          onTitleChange={handleTitleChange}
-        />
-      </div>
+      <Editor
+        key={rowId}
+        pageId={rowId}
+        title={title}
+        initialContent={pageDoc?.blocks}
+        onTitleChange={handleTitleChange}
+      />
     </div>
   );
 }

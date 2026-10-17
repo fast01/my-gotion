@@ -160,48 +160,30 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
   };
 
   return (
-    <div className="relative w-full space-y-4" ref={editorContainerRef}>
-      {/* Title & Save Status Header */}
-      <div className="space-y-2 pb-2">
-        <div className="flex items-center justify-between gap-4">
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => onTitleChange?.(e.target.value)}
-            placeholder="Untitled"
-            className="w-full text-3xl font-bold tracking-tight text-[var(--foreground)] bg-transparent border-none focus:outline-none placeholder:text-[var(--muted)]/40"
-          />
+    <div className="relative w-full" ref={editorContainerRef}>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <textarea
+          value={title}
+          onChange={(e) => onTitleChange?.(e.target.value)}
+          onInput={(e) => {
+            const el = e.currentTarget;
+            el.style.height = "auto";
+            el.style.height = `${el.scrollHeight}px`;
+          }}
+          placeholder="Untitled"
+          rows={1}
+          spellCheck={false}
+          className="w-full resize-none overflow-hidden border-none bg-transparent text-[32px] font-bold leading-[1.2] tracking-[-0.025em] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-faint)]"
+        />
 
-          <div className="shrink-0 flex items-center gap-1.5 text-[11px] font-medium select-none px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--sidebar-bg)]">
-            {saveStatus === "saving" && (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
-                <span className="text-[var(--muted)]">Saving...</span>
-              </>
-            )}
-            {saveStatus === "saved" && (
-              <>
-                <Check className="w-3 h-3 text-emerald-500" />
-                <span className="text-[var(--muted)]">Saved</span>
-              </>
-            )}
-            {saveStatus === "unsaved" && (
-              <>
-                <AlertCircle className="w-3 h-3 text-amber-500" />
-                <span className="text-[var(--muted)]">Unsaved</span>
-              </>
-            )}
-          </div>
-        </div>
+        <SaveIndicator status={saveStatus} />
       </div>
 
-      {/* TipTap Editor Body */}
-      <div className="relative min-h-[350px]">
+      <div className="relative min-h-[280px]">
         <BlockHandle editor={editor} />
         <EditorContent editor={editor} />
       </div>
 
-      {/* Floating Slash Command Menu */}
       {suggestionState?.isOpen && editor && (
         <SlashCommandMenu
           editor={editor}
@@ -215,5 +197,30 @@ export function Editor({ pageId, initialContent, title, onTitleChange }: EditorP
         />
       )}
     </div>
+  );
+}
+
+function SaveIndicator({ status }: { status: "saved" | "saving" | "unsaved" }) {
+  if (status === "saving") {
+    return (
+      <span className="mt-2 flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Saving
+      </span>
+    );
+  }
+  if (status === "unsaved") {
+    return (
+      <span className="mt-2 flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--warning)]">
+        <AlertCircle className="h-3 w-3" />
+        Unsaved
+      </span>
+    );
+  }
+  return (
+    <span className="mt-2 flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--muted-faint)]">
+      <Check className="h-3 w-3" />
+      Saved
+    </span>
   );
 }

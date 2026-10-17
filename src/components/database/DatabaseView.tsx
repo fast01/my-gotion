@@ -132,15 +132,15 @@ export function DatabaseView({
         id: "title",
         accessorKey: "title",
         header: () => (
-          <div className="flex items-center gap-1.5 font-medium text-xs text-[var(--muted)]">
-            <Type className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5">
+            <Type className="h-3 w-3 shrink-0" />
             <span>Name</span>
           </div>
         ),
         cell: ({ row }) => {
           const r = row.original;
           return (
-            <div className="flex items-center justify-between group py-0.5">
+            <div className="group/title flex items-center gap-1">
               <input
                 type="text"
                 defaultValue={r.title}
@@ -149,15 +149,19 @@ export function DatabaseView({
                     void handleUpdateRowTitle(r, e.target.value);
                   }
                 }}
-                className="w-full bg-transparent border-none text-xs text-[var(--foreground)] outline-none font-medium truncate"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                placeholder="Untitled"
+                className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-transparent bg-transparent px-1.5 py-[3px] text-[12.5px] font-medium text-[var(--foreground)] outline-none transition-colors hover:bg-black/[0.04] focus:border-[var(--accent)] focus:bg-[var(--background)] dark:hover:bg-white/[0.06]"
               />
               <button
                 type="button"
                 onClick={() => onOpenRow(r.id)}
-                className="opacity-0 group-hover:opacity-100 flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-black/5 dark:bg-white/10 hover:bg-black/10 text-[var(--foreground)] cursor-pointer transition-opacity shrink-0 ml-1"
                 title="Open as page"
+                className="flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10.5px] text-[var(--muted)] opacity-0 transition-opacity hover:bg-black/[0.06] hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover/title:opacity-100 dark:hover:bg-white/[0.08]"
               >
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="h-3 w-3" />
                 <span>Open</span>
               </button>
             </div>
@@ -172,10 +176,11 @@ export function DatabaseView({
         const Icon = TYPE_ICONS[col.type] || Type;
         cols.push({
           id: col.id,
+          size: col.type === "checkbox" ? 88 : col.type === "date" ? 148 : 180,
           header: () => (
-            <div className="flex items-center gap-1.5 font-medium text-xs text-[var(--muted)]">
-              <Icon className="w-3.5 h-3.5" />
-              <span>{col.name}</span>
+            <div className="flex items-center gap-1.5">
+              <Icon className="h-3 w-3 shrink-0" />
+              <span className="truncate">{col.name}</span>
             </div>
           ),
           cell: ({ row }) => {
@@ -207,14 +212,14 @@ export function DatabaseView({
       id: "actions",
       header: () => null,
       cell: ({ row }) => (
-        <div className="flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center justify-center">
           <button
             type="button"
             onClick={() => void handleDeleteRow(row.original.id)}
-            className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-rose-500 cursor-pointer"
             title="Delete row"
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] opacity-0 transition-all hover:bg-black/[0.06] hover:text-[var(--danger)] focus-visible:opacity-100 group-hover:opacity-100 dark:hover:bg-white/[0.08]"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="h-3 w-3" />
           </button>
         </div>
       ),
@@ -239,164 +244,197 @@ export function DatabaseView({
   });
 
   return (
-    <div className="w-full space-y-4">
-      {/* Database Title & Toolbar */}
-      <div className="space-y-3 pb-2 border-b border-[var(--border)]">
+    <div className="w-full">
+      <div className="mb-5 space-y-3">
         <input
           type="text"
           value={database.title}
           onChange={(e) => onRenameDatabase?.(e.target.value)}
           placeholder="Untitled Database"
-          className="text-3xl font-bold tracking-tight text-[var(--foreground)] bg-transparent border-none focus:outline-none w-full"
+          className="w-full border-none bg-transparent text-[32px] font-bold leading-tight tracking-[-0.025em] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-faint)]"
         />
 
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 max-w-xs w-full bg-[var(--sidebar-bg)] border border-[var(--border)] rounded-md px-2.5 py-1 text-xs">
-            <Search className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex w-full max-w-[15rem] items-center gap-1.5 rounded-[var(--radius-md)] border border-transparent bg-[var(--background-subtle)] px-2 py-[5px] transition-colors focus-within:border-[var(--border-strong)] focus-within:bg-[var(--background)]">
+            <Search className="h-3 w-3 shrink-0 text-[var(--muted-faint)]" />
             <input
               type="text"
               value={globalFilter}
               onChange={(e) => setGlobalFilter(e.target.value)}
-              placeholder="Filter records..."
-              className="w-full bg-transparent border-none outline-none text-xs"
+              placeholder="Filter records…"
+              className="min-w-0 flex-1 border-none bg-transparent text-[12px] outline-none placeholder:text-[var(--muted-faint)]"
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden text-[11px] tabular-nums text-[var(--muted-faint)] sm:inline">
+              {table.getRowModel().rows.length} of {rows.length}
+            </span>
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setNewColOpen(!newColOpen)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--sidebar-bg)] hover:bg-[var(--sidebar-hover)] border border-[var(--border)] cursor-pointer text-[var(--foreground)]"
+                className="flex items-center gap-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-[12px] font-medium text-[var(--foreground-soft)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Property</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Property</span>
               </button>
 
               {newColOpen && (
-                <div className="absolute right-0 top-8 z-30 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 shadow-xl space-y-2.5 text-xs">
-                  <div className="font-semibold text-[var(--muted)] text-[11px] uppercase tracking-wider">
-                    New Property
-                  </div>
-                  <input
-                    type="text"
-                    autoFocus
-                    value={newColName}
-                    onChange={(e) => setNewColName(e.target.value)}
-                    placeholder="Property name"
-                    className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 outline-none text-xs"
-                  />
-                  <select
-                    value={newColType}
-                    onChange={(e) => setNewColType(e.target.value as ColumnType)}
-                    className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 outline-none text-xs cursor-pointer"
-                  >
-                    <option value="text">Text</option>
-                    <option value="number">Number</option>
-                    <option value="select">Select</option>
-                    <option value="date">Date</option>
-                    <option value="checkbox">Checkbox</option>
-                  </select>
-                  <div className="flex justify-end gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setNewColOpen(false)}
-                      className="px-2 py-1 rounded text-xs text-[var(--muted)] hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setNewColOpen(false)} />
+                  <div className="absolute right-0 top-9 z-30 w-56 space-y-2.5 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--elevated)] p-3 text-[12px] shadow-[var(--shadow-lg)]">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">
+                      New property
+                    </div>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newColName}
+                      onChange={(e) => setNewColName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleAddColumn();
+                        if (e.key === "Escape") setNewColOpen(false);
+                      }}
+                      placeholder="Property name"
+                      className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-[12px] outline-none focus:border-[var(--accent)]"
+                    />
+                    <select
+                      value={newColType}
+                      onChange={(e) => setNewColType(e.target.value as ColumnType)}
+                      className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-[12px] outline-none"
                     >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleAddColumn()}
-                      className="px-2 py-1 rounded text-xs bg-[var(--accent)] text-white font-medium hover:opacity-90 cursor-pointer"
-                    >
-                      Create
-                    </button>
+                      <option value="text">Text</option>
+                      <option value="number">Number</option>
+                      <option value="select">Select</option>
+                      <option value="date">Date</option>
+                      <option value="checkbox">Checkbox</option>
+                    </select>
+                    <div className="flex justify-end gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setNewColOpen(false)}
+                        className="rounded-[var(--radius-sm)] px-2 py-1 text-[11.5px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleAddColumn()}
+                        className="rounded-[var(--radius-sm)] bg-[var(--accent)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--accent-contrast)] transition-opacity hover:opacity-90"
+                      >
+                        Create
+                      </button>
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* TanStack Table Container */}
-      <div className="border border-[var(--border)] rounded-lg overflow-x-auto bg-[var(--card)]">
-        <table className="w-full border-collapse text-left text-xs">
-          <thead>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b border-[var(--border)] bg-[var(--sidebar-bg)]">
-                {headerGroup.headers.map((header) => {
-                  const canSort = header.column.getCanSort();
-                  const isSorted = header.column.getIsSorted();
-                  return (
-                    <th
-                      key={header.id}
-                      className="px-3 py-2 border-r border-[var(--border)] last:border-r-0 select-none"
-                      style={{ width: header.getSize() }}
-                    >
-                      <div
-                        onClick={header.column.getToggleSortingHandler()}
-                        className={`flex items-center justify-between gap-1.5 ${
-                          canSort ? "cursor-pointer hover:text-[var(--foreground)]" : ""
-                        }`}
-                      >
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                        {canSort && (
-                          <span className="text-[var(--muted)]">
-                            {isSorted === "asc" ? (
-                              <ArrowUp className="w-3 h-3 text-[var(--accent)]" />
-                            ) : isSorted === "desc" ? (
-                              <ArrowDown className="w-3 h-3 text-[var(--accent)]" />
-                            ) : (
-                              <ArrowUpDown className="w-3 h-3 opacity-30" />
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    </th>
-                  );
-                })}
-              </tr>
-            ))}
-          </thead>
-
-          <tbody>
-            {table.getRowModel().rows.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="py-8 text-center text-xs text-[var(--muted)]">
-                  No records in this database. Click &ldquo;+ New Row&rdquo; to add one.
-                </td>
-              </tr>
-            ) : (
-              table.getRowModel().rows.map((row) => (
+      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--background)]">
+        <div className="overflow-x-auto">
+          <table className="w-full table-fixed border-collapse text-left text-[12.5px]">
+            <colgroup>
+              <col style={{ width: "34%" }} />
+              {database.columns
+                .filter((c) => c.id !== "title")
+                .map((col) => (
+                  <col
+                    key={col.id}
+                    style={{
+                      width:
+                        col.type === "checkbox" ? "76px" : col.type === "date" ? "148px" : "170px",
+                    }}
+                  />
+                ))}
+              <col style={{ width: "44px" }} />
+            </colgroup>
+            <thead>
+              {table.getHeaderGroups().map((headerGroup) => (
                 <tr
-                  key={row.id}
-                  className="group border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--sidebar-hover)]/40 transition-colors"
+                  key={headerGroup.id}
+                  className="border-b border-[var(--border)] bg-[var(--background-subtle)]"
                 >
-                  {row.getVisibleCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className="px-3 py-1.5 border-r border-[var(--border)] last:border-r-0 align-middle"
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
+                  {headerGroup.headers.map((header) => {
+                    const canSort = header.column.getCanSort();
+                    const isSorted = header.column.getIsSorted();
+                    return (
+                      <th
+                        key={header.id}
+                        className="border-r border-[var(--border)] px-2.5 py-2 font-normal last:border-r-0 select-none"
+                      >
+                        <div
+                          onClick={header.column.getToggleSortingHandler()}
+                          className={`flex items-center justify-between gap-1.5 ${
+                            canSort
+                              ? "cursor-pointer text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
+                              : "text-[var(--muted)]"
+                          }`}
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {canSort && (
+                            <span className="shrink-0">
+                              {isSorted === "asc" ? (
+                                <ArrowUp className="h-3 w-3 text-[var(--accent)]" />
+                              ) : isSorted === "desc" ? (
+                                <ArrowDown className="h-3 w-3 text-[var(--accent)]" />
+                              ) : (
+                                <ArrowUpDown className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-40" />
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      </th>
+                    );
+                  })}
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ))}
+            </thead>
 
-        {/* Add Row Button Row */}
-        <div className="p-2 bg-[var(--card)] border-t border-[var(--border)]">
+            <tbody>
+              {table.getRowModel().rows.length === 0 ? (
+                <tr>
+                  <td colSpan={columns.length} className="px-3 py-12 text-center">
+                    <div className="text-[12.5px] font-medium text-[var(--foreground-soft)]">
+                      No records yet
+                    </div>
+                    <div className="mt-1 text-[11.5px] text-[var(--muted)]">
+                      Add your first row to start filling this table.
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                table.getRowModel().rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="group border-b border-[var(--border)] transition-colors last:border-b-0 hover:bg-[var(--background-subtle)]"
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className="border-r border-[var(--border)] px-2.5 py-1 align-middle last:border-r-0"
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="border-t border-[var(--border)]">
           <button
             type="button"
             onClick={() => void handleAddRow()}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs text-[var(--muted)] hover:text-[var(--foreground)] rounded hover:bg-[var(--sidebar-hover)] cursor-pointer font-medium"
+            className="flex w-full items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--background-subtle)] hover:text-[var(--foreground)]"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Record</span>
+            <Plus className="h-3.5 w-3.5" />
+            <span>New record</span>
           </button>
         </div>
       </div>

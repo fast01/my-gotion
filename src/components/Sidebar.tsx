@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -11,6 +11,9 @@ import {
   PanelLeft,
   Table2,
   Settings,
+  Search,
+  Database,
+  MoreHorizontal,
 } from "lucide-react";
 import { WorkspaceService, events, type PageNode, type DatabaseDoc } from "../mygo";
 import { usePageTree, useWorkspaceMutations } from "../hooks/useWorkspace";
@@ -24,15 +27,22 @@ interface SidebarProps {
   onSelectPage: (id: string) => void;
   onSelectDatabase?: (id: string) => void;
   onOpenSettings?: () => void;
+  onOpenSearch?: () => void;
 }
+
 export function Sidebar({
   selectedPageId,
   selectedDatabaseId,
   onSelectPage,
   onSelectDatabase,
   onOpenSettings,
+  onOpenSearch,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [pagesExpanded, setPagesExpanded] = useState(true);
+  const [databasesExpanded, setDatabasesExpanded] = useState(true);
+
   const queryClient = useQueryClient();
   const { data: pageTree = [], isLoading } = usePageTree();
   const { createPage, renamePage, deletePage, movePage, rebuildIndex } = useWorkspaceMutations();
@@ -42,94 +52,174 @@ export function Sidebar({
     queryFn: () => WorkspaceService.listDatabases(),
   });
 
-  const createDbMutation = useMutation({
+  const createDatabase = useMutation({
     mutationFn: () => WorkspaceService.createDatabase("Untitled Database"),
     onSuccess: (newDb) => {
-      queryClient.invalidateQueries({ queryKey: ["databases"] });
+      void queryClient.invalidateQueries({ queryKey: ["databases"] });
       onSelectDatabase?.(newDb.id);
     },
   });
 
-  React.useEffect(() => {
+  useEffect(() => {
     const unsub = events.databaseUpdated.on(() => {
-      queryClient.invalidateQueries({ queryKey: ["databases"] });
+      void queryClient.invalidateQueries({ queryKey: ["databases"] });
     });
     return unsub;
   }, [queryClient]);
+
+  const query = filter.trim().toLowerCase();
+  const visiblePages = useMemo(() => {
+    if (!query) return pageTree;
+    const keep = (node: PageNode): PageNode | null => {
+      const children = (node.children || [])
+        .map((child) => (child ? keep(child) : null))
+        .filter((child): child is PageNode => child !== null);
+      const selfMatches = (node.title || "").toLowerCase().includes(query);
+      if (!selfMatches && children.length === 0) return null;
+      return { ...node, children };
+    };
+    return pageTree.map(keep).filter((node): node is PageNode => node !== null);
+  }, [pageTree, query]);
+
+  const visibleDatabases = useMemo(
+    () =>
+      query
+        ? databases.filter((db) => (db.title || "").toLowerCase().includes(query))
+        : databases,
+    [databases, query],
+  );
+
+  const addPage = () => {
+    setPagesExpanded(true);
+    createPage.mutate({ parentId: "", title: "Untitled" });
+  };
+
   if (collapsed) {
     return (
-      <aside className="w-12 h-screen border-r border-[var(--border)] bg-[var(--sidebar-bg)] flex flex-col items-center py-3 justify-between select-none">
+      <aside className="flex h-screen w-12 shrink-0 flex-col items-center justify-between border-r border-[var(--border)] bg-[var(--sidebar-bg)] py-3 select-none">
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setCollapsed(false)}
+            className="rounded-md p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            title="Expand sidebar"
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="rounded-md p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            title="Search"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={addPage}
+            className="rounded-md p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            title="New page"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
         <button
-          onClick={() => setCollapsed(false)}
-          className="p-1.5 rounded-md hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)]"
-          title="Expand sidebar"
+          type="button"
+          onClick={onOpenSettings}
+          className="rounded-md p-1.5 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+          title="Settings"
         >
-          <PanelLeft className="w-4 h-4" />
+          <Settings className="h-4 w-4" />
         </button>
-        <ThemeToggle />
       </aside>
     );
   }
 
   return (
-    <aside className="w-64 h-screen border-r border-[var(--border)] bg-[var(--sidebar-bg)] flex flex-col justify-between select-none text-sm font-sans">
-      <div className="flex flex-col min-h-0 flex-1">
-        {/* Workspace Title & Actions */}
-        <div className="p-3 border-b border-[var(--border)] flex items-center justify-between">
-          <div className="flex items-center gap-2 font-semibold text-xs tracking-wide uppercase text-[var(--muted)]">
-            <div className="w-4 h-4 rounded bg-[var(--accent)] text-white flex items-center justify-center text-[10px] font-bold">
-              M
-            </div>
-            <span>MyGotion Workspace</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => rebuildIndex.mutate()}
-              disabled={rebuildIndex.isPending}
-              className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)]"
-              title="Rebuild SQLite Index"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${rebuildIndex.isPending ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              onClick={() => setCollapsed(true)}
-              className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)]"
-              title="Collapse sidebar"
-            >
-              <PanelLeftClose className="w-3.5 h-3.5" />
-            </button>
-          </div>
+    <aside className="flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar-bg)] select-none">
+      {/* Workspace header */}
+      <div className="flex items-center gap-2 px-3 py-2.5">
+        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--foreground)] text-[11px] font-semibold text-[var(--background)]">
+          M
         </div>
-
-        {/* Page Tree Navigation Header */}
-        <div className="px-3 pt-3 pb-1 flex items-center justify-between text-xs text-[var(--muted)]">
-          <span className="font-medium uppercase tracking-wider text-[10px]">Pages</span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[12.5px] font-semibold leading-tight text-[var(--foreground)]">
+            MyGotion
+          </div>
+          <div className="truncate text-[10.5px] leading-tight text-[var(--muted)]">Local workspace</div>
+        </div>
+        <div className="flex items-center gap-0.5">
           <button
-            onClick={() => createPage.mutate({ parentId: "", title: "Untitled" })}
-            className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] flex items-center gap-1"
-            title="Create root page"
+            type="button"
+            onClick={() => rebuildIndex.mutate()}
+            disabled={rebuildIndex.isPending}
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:opacity-50"
+            title="Rebuild search index"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <RefreshCw className={`h-3.5 w-3.5 ${rebuildIndex.isPending ? "animate-spin" : ""}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            title="Collapse sidebar"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
 
-        {/* Hierarchical Page List */}
-        <div className="flex-1 overflow-y-auto px-2 py-1 space-y-0.5">
+      {/* Filter */}
+      <div className="px-2.5 pb-2">
+        <div className="flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] px-2 py-[6px] transition-colors focus-within:border-[var(--accent)]">
+          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--muted-faint)]" />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter pages…"
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-[var(--muted-faint)]"
+          />
+          {filter && (
+            <button
+              type="button"
+              onClick={() => setFilter("")}
+              className="text-[10.5px] text-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tree */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <Section
+          label="Pages"
+          count={visiblePages.length}
+          expanded={pagesExpanded}
+          onToggle={() => setPagesExpanded((v) => !v)}
+          onAdd={addPage}
+          addTitle="New page"
+        >
           {isLoading ? (
-            <div className="px-3 py-2 text-xs text-[var(--muted)]">Loading workspace...</div>
-          ) : pageTree.length === 0 ? (
-            <div className="px-3 py-4 text-xs text-[var(--muted)] text-center">
-              No pages yet. Click + to create one.
-            </div>
+            <Skeleton rows={3} />
+          ) : visiblePages.length === 0 ? (
+            <EmptyHint
+              text={query ? `No pages match “${filter}”` : "No pages yet"}
+              action={query ? undefined : { label: "Create a page", onClick: addPage }}
+            />
           ) : (
-            pageTree.map((page) => (
+            visiblePages.map((page) => (
               <PageTreeItem
                 key={page.id}
                 node={page}
                 depth={0}
+                forceOpen={Boolean(query)}
                 selectedId={selectedPageId}
                 onSelect={onSelectPage}
-                onCreateChild={(parentId) => createPage.mutate({ parentId, title: "Untitled" })}
+                onCreateChild={(parentId) => {
+                  createPage.mutate({ parentId, title: "Untitled" });
+                }}
                 onRename={(id, title) => renamePage.mutate({ id, title })}
                 onDelete={(id) => deletePage.mutate(id)}
                 onMove={(id, newParentId, newSortOrder) =>
@@ -138,53 +228,55 @@ export function Sidebar({
               />
             ))
           )}
+        </Section>
 
-        {/* Databases Navigation Header */}
-        <div className="px-3 pt-3 pb-1 flex items-center justify-between text-xs text-[var(--muted)] border-t border-[var(--border)] mt-2">
-          <span className="font-medium uppercase tracking-wider text-[10px]">Databases</span>
-          <button
-            onClick={() => createDbMutation.mutate()}
-            className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] flex items-center gap-1 cursor-pointer"
-            title="Create database"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Databases List */}
-        <div className="px-2 py-1 space-y-0.5">
-          {databases.map((db) => {
-            const isSelected = selectedDatabaseId === db.id;
-            return (
-              <div
+        <Section
+          label="Databases"
+          count={visibleDatabases.length}
+          expanded={databasesExpanded}
+          onToggle={() => setDatabasesExpanded((v) => !v)}
+          onAdd={() => createDatabase.mutate()}
+          addTitle="New database"
+        >
+          {visibleDatabases.length === 0 ? (
+            <EmptyHint
+              text={query ? `No databases match “${filter}”` : "No databases yet"}
+              action={query ? undefined : { label: "Create a database", onClick: () => createDatabase.mutate() }}
+            />
+          ) : (
+            visibleDatabases.map((db) => (
+              <button
                 key={db.id}
+                type="button"
                 onClick={() => onSelectDatabase?.(db.id)}
-                className={`flex items-center gap-2 py-1 px-2 rounded-md cursor-pointer text-xs transition-colors ${
-                  isSelected
-                    ? "bg-[var(--sidebar-hover)] text-[var(--foreground)] font-medium"
-                    : "text-[var(--foreground)] hover:bg-[var(--sidebar-hover)]"
+                className={`group relative flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[12.5px] transition-colors ${
+                  selectedDatabaseId === db.id
+                    ? "bg-[var(--sidebar-active)] font-medium text-[var(--foreground)]"
+                    : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
                 }`}
               >
-                <Table2 className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+                {selectedDatabaseId === db.id && (
+                  <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]" />
+                )}
+                <Table2 className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
                 <span className="truncate">{db.title || "Untitled Database"}</span>
-              </div>
-            );
-          })}
-        </div>
-        </div>
+              </button>
+            ))
+          )}
+        </Section>
       </div>
 
-      {/* Footer Settings & Theme */}
-      <div className="p-2.5 border-t border-[var(--border)] flex items-center justify-between gap-1">
+      {/* Footer */}
+      <div className="flex items-center justify-between gap-1 border-t border-[var(--border)] px-2 py-1.5">
         <SyncStatusBadge onClick={onOpenSettings} />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={onOpenSettings}
-            className="p-1 rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
-            title="Sync & Storage Settings"
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            title="Sync & workspace settings"
           >
-            <Settings className="w-3.5 h-3.5" />
+            <Settings className="h-3.5 w-3.5" />
           </button>
           <ThemeToggle />
         </div>
@@ -193,9 +285,94 @@ export function Sidebar({
   );
 }
 
+function Section({
+  label,
+  count,
+  expanded,
+  onToggle,
+  onAdd,
+  addTitle,
+  children,
+}: {
+  label: string;
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+  onAdd: () => void;
+  addTitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mt-2 first:mt-0">
+      <div className="group flex items-center gap-1 py-1 pl-0.5 pr-1">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex flex-1 items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
+        >
+          {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          <span>{label}</span>
+          {count > 0 && (
+            <span className="ml-0.5 text-[10px] font-normal tabular-nums text-[var(--muted-faint)]">
+              {count}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onAdd}
+          className="rounded-[var(--radius-sm)] p-0.5 text-[var(--muted)] opacity-0 transition-all hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] group-hover:opacity-100"
+          title={addTitle}
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {expanded && <div className="space-y-px">{children}</div>}
+    </div>
+  );
+}
+
+function EmptyHint({
+  text,
+  action,
+}: {
+  text: string;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="px-2 py-3 text-[11.5px] leading-relaxed text-[var(--muted)]">
+      {text}
+      {action && (
+        <button
+          type="button"
+          onClick={action.onClick}
+          className="mt-1 block text-[var(--accent)] hover:underline"
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Skeleton({ rows }: { rows: number }) {
+  return (
+    <div className="space-y-1.5 px-2 py-2">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div
+          key={i}
+          className="h-3 animate-pulse rounded bg-[var(--sidebar-hover)]"
+          style={{ width: `${70 - i * 12}%` }}
+        />
+      ))}
+    </div>
+  );
+}
+
 interface PageTreeItemProps {
   node: PageNode;
   depth: number;
+  forceOpen: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onCreateChild: (parentId: string) => void;
@@ -209,6 +386,7 @@ type DropPosition = "before" | "inside" | "after" | null;
 function PageTreeItem({
   node,
   depth,
+  forceOpen,
   selectedId,
   onSelect,
   onCreateChild,
@@ -216,44 +394,33 @@ function PageTreeItem({
   onDelete,
   onMove,
 }: PageTreeItemProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(depth === 0);
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(node.title);
   const [dropPos, setDropPos] = useState<DropPosition>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const hasChildren = node.children && node.children.length > 0;
+  const hasChildren = Boolean(node.children && node.children.length > 0);
   const isSelected = selectedId === node.id;
+  const open = forceOpen || expanded;
 
-  const handleSaveRename = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (editTitle.trim() && editTitle !== node.title) {
-      onRename(node.id, editTitle.trim());
-    }
+  useEffect(() => {
+    if (isEditing) inputRef.current?.select();
+  }, [isEditing]);
+
+  const commitRename = () => {
+    const next = editTitle.trim();
+    if (next && next !== node.title) onRename(node.id, next);
     setIsEditing(false);
-  };
-
-  const handleDragStart = (e: React.DragEvent) => {
-    e.dataTransfer.setData("text/plain", node.id);
-    e.dataTransfer.effectAllowed = "move";
   };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const offsetY = e.clientY - rect.top;
-    const height = rect.height;
-
-    if (offsetY < height * 0.25) {
-      setDropPos("before");
-    } else if (offsetY > height * 0.75) {
-      setDropPos("after");
-    } else {
-      setDropPos("inside");
-    }
-  };
-
-  const handleDragLeave = () => {
-    setDropPos(null);
+    if (offsetY < rect.height * 0.28) setDropPos("before");
+    else if (offsetY > rect.height * 0.72) setDropPos("after");
+    else setDropPos("inside");
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -261,7 +428,6 @@ function PageTreeItem({
     const draggedId = e.dataTransfer.getData("text/plain");
     const pos = dropPos;
     setDropPos(null);
-
     if (!draggedId || draggedId === node.id) return;
 
     if (pos === "inside") {
@@ -274,121 +440,158 @@ function PageTreeItem({
     }
   };
 
-  const dropClass =
+  const dropRing =
     dropPos === "inside"
-      ? "bg-blue-100/60 dark:bg-blue-900/40 border border-blue-400"
+      ? "ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]"
       : dropPos === "before"
-      ? "border-t-2 border-blue-500"
-      : dropPos === "after"
-      ? "border-b-2 border-blue-500"
-      : "";
+        ? "before:absolute before:inset-x-1 before:-top-px before:h-[2px] before:rounded-full before:bg-[var(--accent)]"
+        : dropPos === "after"
+          ? "after:absolute after:inset-x-1 after:-bottom-px after:h-[2px] after:rounded-full after:bg-[var(--accent)]"
+          : "";
 
   return (
-    <div className="relative">
+    <div>
       <div
         draggable={!isEditing}
-        onDragStart={handleDragStart}
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/plain", node.id);
+          e.dataTransfer.effectAllowed = "move";
+        }}
         onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
+        onDragLeave={() => setDropPos(null)}
         onDrop={handleDrop}
-        className={`group flex items-center justify-between py-1 px-1.5 rounded-md cursor-pointer text-xs transition-colors ${dropClass} ${
-          isSelected
-            ? "bg-[var(--sidebar-hover)] text-[var(--foreground)] font-medium"
-            : "text-[var(--foreground)] hover:bg-[var(--sidebar-hover)]"
-        }`}
-        style={{ paddingLeft: `${Math.min(depth, 6) * 12 + 6}px` }}
         onClick={() => !isEditing && onSelect(node.id)}
+        className={`group relative flex items-center gap-1 rounded-[var(--radius-sm)] py-[5px] pr-1 text-[12.5px] transition-colors ${dropRing} ${
+          isSelected
+            ? "bg-[var(--sidebar-active)] font-medium text-[var(--foreground)]"
+            : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+        }`}
+        style={{ paddingLeft: `${Math.min(depth, 6) * 11 + 4}px` }}
       >
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          {hasChildren ? (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpanded(!expanded);
-              }}
-              className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-[var(--muted)] cursor-pointer"
-            >
-              {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-            </button>
-          ) : (
-            <span className="w-4" />
-          )}
+        {isSelected && (
+          <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-[var(--accent)]" />
+        )}
 
-          <FileText className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" />
+        {hasChildren ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((v) => !v);
+            }}
+            className="-ml-0.5 shrink-0 rounded p-0.5 text-[var(--muted)] transition-colors hover:bg-black/5 hover:text-[var(--foreground)] dark:hover:bg-white/10"
+          >
+            {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          </button>
+        ) : (
+          <span className="w-3 shrink-0" />
+        )}
 
-          {isEditing ? (
-            <form onSubmit={handleSaveRename} className="flex-1" onClick={(e) => e.stopPropagation()}>
-              <input
-                type="text"
-                value={editTitle}
-                autoFocus
-                onChange={(e) => setEditTitle(e.target.value)}
-                onBlur={handleSaveRename}
-                className="w-full bg-[var(--background)] border border-[var(--border)] rounded px-1 text-xs outline-none"
-              />
-            </form>
-          ) : (
-            <span className="truncate">{node.title || "Untitled"}</span>
-          )}
-        </div>
+        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+
+        {isEditing ? (
+          <input
+            ref={inputRef}
+            value={editTitle}
+            autoFocus
+            onChange={(e) => setEditTitle(e.target.value)}
+            onBlur={commitRename}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitRename();
+              if (e.key === "Escape") {
+                setEditTitle(node.title);
+                setIsEditing(false);
+              }
+            }}
+            className="min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--background)] px-1 py-0 text-[12.5px] outline-none"
+          />
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{node.title || "Untitled"}</span>
+        )}
 
         {!isEditing && (
-          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 ml-1 shrink-0">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsEditing(true);
-                setEditTitle(node.title);
-              }}
-              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
-              title="Rename"
-            >
-              <Edit2 className="w-3 h-3" />
-            </button>
-            <button
+          <div className="flex shrink-0 items-center gap-px opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+            <IconButton
+              title="Add sub-page"
               onClick={(e) => {
                 e.stopPropagation();
                 onCreateChild(node.id);
                 setExpanded(true);
               }}
-              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
-              title="Add sub-page"
             >
-              <Plus className="w-3 h-3" />
-            </button>
-            <button
+              <Plus className="h-3 w-3" />
+            </IconButton>
+            <IconButton
+              title="Rename"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditTitle(node.title);
+                setIsEditing(true);
+              }}
+            >
+              <Edit2 className="h-3 w-3" />
+            </IconButton>
+            <IconButton
+              title="Delete"
+              danger
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete(node.id);
               }}
-              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-rose-500 cursor-pointer"
-              title="Delete page"
             >
-              <Trash2 className="w-3 h-3" />
-            </button>
+              <Trash2 className="h-3 w-3" />
+            </IconButton>
           </div>
         )}
       </div>
 
-      {expanded && hasChildren && (
-        <div className="space-y-0.5">
-          {node.children.map((child) => (
-            child && (
-              <PageTreeItem
-                key={child.id}
-                node={child}
-                depth={depth + 1}
-                selectedId={selectedId}
-                onSelect={onSelect}
-                onCreateChild={onCreateChild}
-                onRename={onRename}
-                onDelete={onDelete}
-                onMove={onMove}
-              />
-            )
-          ))}
+      {open && hasChildren && (
+        <div className="space-y-px">
+          {node.children.map(
+            (child) =>
+              child && (
+                <PageTreeItem
+                  key={child.id}
+                  node={child}
+                  depth={depth + 1}
+                  forceOpen={forceOpen}
+                  selectedId={selectedId}
+                  onSelect={onSelect}
+                  onCreateChild={onCreateChild}
+                  onRename={onRename}
+                  onDelete={onDelete}
+                  onMove={onMove}
+                />
+              ),
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+function IconButton({
+  children,
+  onClick,
+  title,
+  danger,
+}: {
+  children: React.ReactNode;
+  onClick: (e: React.MouseEvent) => void;
+  title: string;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={`rounded p-0.5 transition-colors hover:bg-black/[0.06] dark:hover:bg-white/10 ${
+        danger ? "text-[var(--muted)] hover:text-[var(--danger)]" : "text-[var(--muted)] hover:text-[var(--foreground)]"
+      }`}
+    >
+      {children}
+    </button>
   );
 }

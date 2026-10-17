@@ -1,10 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { Sun, Moon, Laptop } from "lucide-react";
 
 export type ThemeMode = "light" | "dark" | "system";
 
+const ORDER: ThemeMode[] = ["light", "dark", "system"];
+
+const LABEL: Record<ThemeMode, string> = {
+  light: "Light",
+  dark: "Dark",
+  system: "System",
+};
+
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
+  const [theme, setTheme] = React.useState<ThemeMode>(() => {
     return (localStorage.getItem("mygotion_theme") as ThemeMode) || "system";
   });
 
@@ -12,45 +20,35 @@ export function ThemeToggle() {
     const root = document.documentElement;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
 
-    function applyTheme(t: ThemeMode) {
+    const applyTheme = (t: ThemeMode) => {
       const isDark = t === "dark" || (t === "system" && media.matches);
-      if (isDark) {
-        root.classList.add("dark");
-      } else {
-        root.classList.remove("dark");
-      }
-    }
+      root.classList.toggle("dark", isDark);
+    };
 
     applyTheme(theme);
     localStorage.setItem("mygotion_theme", theme);
 
-    function onMediaChange() {
-      if (theme === "system") {
-        applyTheme("system");
-      }
-    }
+    const onMediaChange = () => {
+      if (theme === "system") applyTheme("system");
+    };
 
     media.addEventListener("change", onMediaChange);
     return () => media.removeEventListener("change", onMediaChange);
   }, [theme]);
 
-  const cycleTheme = () => {
-    if (theme === "system") setTheme("light");
-    else if (theme === "light") setTheme("dark");
-    else setTheme("system");
-  };
+  const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : Laptop;
+  const next: ThemeMode = ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length] ?? "system";
 
   return (
     <button
-      onClick={cycleTheme}
-      className="p-1.5 rounded-md hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] transition-colors flex items-center gap-1.5 text-xs cursor-pointer"
-      title={`Current theme: ${theme} (Click to switch)`}
-      aria-label="Toggle Theme"
+      type="button"
+      onClick={() => setTheme(next)}
+      className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+      title={`Theme: ${LABEL[theme]} — click to change`}
+      aria-label={`Theme: ${LABEL[theme]}. Click to change.`}
     >
-      {theme === "light" && <Sun className="w-4 h-4 text-amber-500" />}
-      {theme === "dark" && <Moon className="w-4 h-4 text-indigo-400" />}
-      {theme === "system" && <Laptop className="w-4 h-4 text-[var(--muted)]" />}
-      <span className="capitalize">{theme}</span>
+      <Icon className="h-3.5 w-3.5" />
+      <span>{LABEL[theme]}</span>
     </button>
   );
 }

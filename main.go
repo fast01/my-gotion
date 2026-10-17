@@ -32,10 +32,11 @@ func (AppService) Info() SystemInfo {
 
 func main() {
 	dataDir := "data"
-	pagesDir := filepath.Join(dataDir, "pages")
-	dbPath := filepath.Join(dataDir, "cache.db")
 
-	workspaceSvc, err := storage.NewWorkspaceService(pagesDir, dbPath)
+	// NewWorkspaceService treats baseDir as the workspace root and derives
+	// <baseDir>/pages, <baseDir>/databases, <baseDir>/assets from it, so the
+	// root is `data/` — not `data/pages/`.
+	workspaceSvc, err := storage.NewWorkspaceService(dataDir, filepath.Join(dataDir, "cache.db"))
 	if err != nil {
 		log.Fatalf("failed to initialize workspace service: %v", err)
 	}

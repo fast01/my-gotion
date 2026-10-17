@@ -183,15 +183,15 @@ export function SlashCommandMenu({
       ref={menuRef}
       style={{
         position: "fixed",
-        top: `${Math.min(top, window.innerHeight - 320)}px`,
-        left: `${Math.min(left, window.innerWidth - 300)}px`,
+        top: `${Math.max(8, Math.min(top, window.innerHeight - 336))}px`,
+        left: `${Math.max(8, Math.min(left, window.innerWidth - 300))}px`,
       }}
-      className="z-50 w-72 max-h-80 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-xl select-none"
+      className="z-50 max-h-[22rem] w-[17.5rem] select-none overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--elevated)] p-1.5 shadow-[var(--shadow-lg)]"
     >
-      <div className="px-2 py-1 text-[11px] font-semibold text-[var(--muted)] tracking-wider uppercase">
+      <div className="px-2 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">
         Basic blocks
       </div>
-      <div className="space-y-0.5">
+      <div className="space-y-px">
         {filteredItems.map((item, idx) => {
           const Icon = item.icon;
           const isSelected = idx === selectedIndex;
@@ -199,21 +199,22 @@ export function SlashCommandMenu({
             <button
               key={item.title}
               type="button"
-              className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer ${
+              onClick={() => onSelect(item)}
+              className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-left transition-colors ${
                 isSelected
                   ? "bg-[var(--sidebar-hover)] text-[var(--foreground)]"
-                  : "text-[var(--foreground)] hover:bg-[var(--sidebar-hover)]"
+                  : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
               }`}
-              onMouseEnter={() => {}}
-              onClick={() => onSelect(item)}
             >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[var(--border)] bg-[var(--background)]">
-                <Icon className="h-4 w-4 text-[var(--muted)]" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-medium leading-none">{item.title}</div>
-                <div className="mt-0.5 truncate text-[11px] text-[var(--muted)]">{item.description}</div>
-              </div>
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)]">
+                <Icon className="h-3.5 w-3.5 text-[var(--muted)]" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12.5px] font-medium leading-tight">{item.title}</span>
+                <span className="mt-0.5 block truncate text-[11px] leading-tight text-[var(--muted)]">
+                  {item.description}
+                </span>
+              </span>
             </button>
           );
         })}

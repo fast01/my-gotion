@@ -21,9 +21,12 @@ type PageDoc struct {
 	Icon      string          `json:"icon,omitempty"`
 	Cover     string          `json:"cover,omitempty"`
 	SortOrder float64         `json:"sortOrder"`
-	Blocks    json.RawMessage `json:"blocks,omitempty"`
-	CreatedAt int64           `json:"createdAt"`
-	UpdatedAt int64           `json:"updatedAt"`
+	// DatabaseID marks a page that is a database record: it opens as a full
+	// document but belongs to its database, never to the page tree.
+	DatabaseID string          `json:"databaseId,omitempty"`
+	Blocks     json.RawMessage `json:"blocks,omitempty"`
+	CreatedAt  int64           `json:"createdAt"`
+	UpdatedAt  int64           `json:"updatedAt"`
 }
 
 // PageStore handles atomic file persistence for pages in data/pages/.

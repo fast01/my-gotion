@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { AppService, WorkspaceService, type DatabaseDoc, type DatabaseRow } from "./mygo";
+import React, { useState, useEffect, useCallback } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { WorkspaceService, type DatabaseDoc, type DatabaseRow, type PageDoc } from "./mygo";
 import { Sidebar } from "./components/Sidebar";
 import { Editor } from "./components/editor/Editor";
 import { QuickSearchModal } from "./components/search/QuickSearchModal";
@@ -8,142 +8,173 @@ import { DatabaseView } from "./components/database/DatabaseView";
 import { RowDetailPage } from "./components/database/RowDetailPage";
 import { SyncSettingsModal } from "./components/sync/SyncSettingsModal";
 import { useWorkspaceMutations } from "./hooks/useWorkspace";
-import { Activity, Search } from "lucide-react";
+import { Search, ChevronRight, FileText, Table2, Plus, Sparkles } from "lucide-react";
+
+type View =
+  | { kind: "empty" }
+  | { kind: "page"; pageId: string }
+  | { kind: "database"; databaseId: string }
+  | { kind: "row"; databaseId: string; rowId: string };
+
+const MOD_KEY = navigator.platform.toLowerCase().includes("mac") ? "⌘" : "Ctrl";
 
 export function App() {
-  const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
-  const [selectedDatabaseId, setSelectedDatabaseId] = useState<string | null>(null);
-  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  const [view, setView] = useState<View>({ kind: "empty" });
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { renamePage } = useWorkspaceMutations();
 
-  const { data: ping } = useQuery({
-    queryKey: ["app", "ping"],
-    queryFn: () => AppService.ping(),
+  const queryClient = useQueryClient();
+  const { renamePage, createPage } = useWorkspaceMutations();
+
+  const createDatabase = useMutation({
+    mutationFn: () => WorkspaceService.createDatabase("Untitled Database"),
+    onSuccess: (db) => {
+      void queryClient.invalidateQueries({ queryKey: ["databases"] });
+      setView({ kind: "database", databaseId: db.id });
+    },
   });
 
-  const { data: activePage, isLoading: isPageLoading } = useQuery({
-    queryKey: ["page", selectedPageId],
-    queryFn: () => (selectedPageId ? WorkspaceService.getPage(selectedPageId) : null),
-    enabled: !!selectedPageId,
+  const pageId = view.kind === "page" ? view.pageId : null;
+  const databaseId =
+    view.kind === "database" ? view.databaseId : view.kind === "row" ? view.databaseId : null;
+  const rowId = view.kind === "row" ? view.rowId : null;
+
+  const { data: activePage, isLoading: isPageLoading } = useQuery<PageDoc | null>({
+    queryKey: ["page", pageId],
+    queryFn: () => (pageId ? WorkspaceService.getPage(pageId) : null),
+    enabled: Boolean(pageId),
   });
 
   const { data: activeDatabase, refetch: refetchDatabase } = useQuery<DatabaseDoc | null>({
-    queryKey: ["database", selectedDatabaseId],
-    queryFn: () => (selectedDatabaseId ? WorkspaceService.getDatabase(selectedDatabaseId) : null),
-    enabled: !!selectedDatabaseId,
+    queryKey: ["database", databaseId],
+    queryFn: () => (databaseId ? WorkspaceService.getDatabase(databaseId) : null),
+    enabled: Boolean(databaseId),
   });
 
   const { data: databaseRows = [], refetch: refetchRows } = useQuery<DatabaseRow[]>({
-    queryKey: ["databaseRows", selectedDatabaseId],
-    queryFn: () => (selectedDatabaseId ? WorkspaceService.getDatabaseRows(selectedDatabaseId, "", true) : []),
-    enabled: !!selectedDatabaseId,
+    queryKey: ["databaseRows", databaseId],
+    queryFn: () => (databaseId ? WorkspaceService.getDatabaseRows(databaseId, "", true) : []),
+    enabled: Boolean(databaseId),
   });
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "p")) {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && (e.key === "k" || e.key === "p")) {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
       }
+      if (mod && e.key === ",") {
+        e.preventDefault();
+        setSettingsOpen(true);
+      }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const handleSelectPage = (id: string) => {
-    setSelectedPageId(id);
-    setSelectedDatabaseId(null);
-    setSelectedRowId(null);
-  };
+  const openPage = useCallback((id: string) => setView({ kind: "page", pageId: id }), []);
+  const openDatabase = useCallback(
+    (id: string) => setView({ kind: "database", databaseId: id }),
+    [],
+  );
 
-  const handleSelectDatabase = (id: string) => {
-    setSelectedDatabaseId(id);
-    setSelectedPageId(null);
-    setSelectedRowId(null);
-  };
+  const breadcrumb =
+    view.kind === "page"
+      ? activePage?.title || "Untitled"
+      : view.kind === "database" || view.kind === "row"
+        ? activeDatabase?.title || "Database"
+        : null;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)] font-sans">
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
       <Sidebar
-        selectedPageId={selectedPageId}
-        selectedDatabaseId={selectedDatabaseId}
-        onSelectPage={handleSelectPage}
-        onSelectDatabase={handleSelectDatabase}
+        selectedPageId={pageId}
+        selectedDatabaseId={databaseId}
+        onSelectPage={openPage}
+        onSelectDatabase={openDatabase}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
       />
 
-      <div className="flex flex-col flex-1 min-w-0">
-        <header className="h-11 border-b border-[var(--border)] px-4 flex items-center justify-between bg-[var(--card)] shrink-0">
-          <div className="flex items-center gap-2 text-xs text-[var(--muted)] truncate">
-            <span>Workspace</span>
-            {activePage && (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-[var(--header-height)] shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--background)] px-4">
+          <nav className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--muted)]">
+            <span className="shrink-0">Workspace</span>
+            {breadcrumb && (
               <>
-                <span>/</span>
-                <span className="text-[var(--foreground)] font-medium truncate">{activePage.title}</span>
+                <ChevronRight className="h-3 w-3 shrink-0 text-[var(--muted-faint)]" />
+                <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--foreground)]">
+                  {databaseId ? (
+                    <Table2 className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  )}
+                  <span className="truncate">{breadcrumb}</span>
+                </span>
               </>
             )}
-            {activeDatabase && (
-              <>
-                <span>/</span>
-                <span className="text-[var(--foreground)] font-medium truncate">{activeDatabase.title}</span>
-              </>
-            )}
-          </div>
+          </nav>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setSearchOpen(true)}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--sidebar-hover)] border border-[var(--border)] cursor-pointer"
-              title="Quick Search (Cmd+K or Ctrl+P)"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Search...</span>
-              <kbd className="text-[10px] bg-black/5 dark:bg-white/10 px-1 py-0.5 rounded ml-1 font-mono">⌘K</kbd>
-            </button>
-
-            <div className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-              <Activity className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Go IPC: {ping ?? "ok"}</span>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="flex shrink-0 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] py-[6px] pl-2.5 pr-1.5 text-[13px] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+            title={`Search everything (${MOD_KEY}+K)`}
+          >
+            <Search className="h-4 w-4" />
+            <span>Search</span>
+            <kbd className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background-subtle)] px-1.5 py-px font-mono text-[11px] text-[var(--muted)]">
+              {MOD_KEY}K
+            </kbd>
+          </button>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-12 max-w-4xl w-full mx-auto">
-          {/* 1. Database Row Detail view */}
-          {selectedDatabaseId && selectedRowId && activeDatabase ? (
-            <RowDetailPage
-              database={activeDatabase}
-              rowId={selectedRowId}
-              onBack={() => setSelectedRowId(null)}
-              onRefreshDatabase={() => {
-                void refetchDatabase();
-                void refetchRows();
-              }}
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          {view.kind === "empty" && (
+            <EmptyState
+              onCreatePage={() => createPage.mutate({ parentId: "", title: "Untitled" })}
+              onCreateDatabase={() => createDatabase.mutate()}
+              onOpenSearch={() => setSearchOpen(true)}
+              modKey={MOD_KEY}
             />
-          ) : /* 2. Database Table View */
-          selectedDatabaseId && activeDatabase ? (
-            <DatabaseView
-              database={activeDatabase}
-              rows={databaseRows}
-              onOpenRow={(rowId) => setSelectedRowId(rowId)}
-              onRefresh={() => {
-                void refetchDatabase();
-                void refetchRows();
-              }}
-              onRenameDatabase={async (newTitle) => {
-                // optional database rename
-              }}
-            />
-          ) : /* 3. Standard Page Editor */
-          selectedPageId ? (
-            isPageLoading ? (
-              <div className="text-xs text-[var(--muted)]">Loading document...</div>
+          )}
+
+
+          {view.kind === "row" && activeDatabase && rowId && (
+            <div className="mx-auto w-full max-w-3xl px-8 py-10">
+              <RowDetailPage
+                database={activeDatabase}
+                rowId={rowId}
+                onBack={() => setView({ kind: "database", databaseId: activeDatabase.id })}
+                onRefreshDatabase={() => {
+                  void refetchDatabase();
+                  void refetchRows();
+                }}
+              />
+            </div>
+          )}
+          {view.kind === "database" && activeDatabase && (
+            <div className="mx-auto w-full max-w-5xl px-8 py-10">
+              <DatabaseView
+                database={activeDatabase}
+                rows={databaseRows}
+                onOpenRow={(id) =>
+                  setView({ kind: "row", databaseId: activeDatabase.id, rowId: id })
+                }
+                onRefresh={() => {
+                  void refetchDatabase();
+                  void refetchRows();
+                }}
+              />
+            </div>
+          )}
+
+          {view.kind === "page" &&
+            (isPageLoading ? (
+              <PageSkeleton />
             ) : activePage ? (
-              <div className="space-y-6">
+              <div className="mx-auto w-full max-w-3xl px-8 py-10">
                 <Editor
                   key={activePage.id}
                   pageId={activePage.id}
@@ -155,33 +186,129 @@ export function App() {
                 />
               </div>
             ) : (
-              <div className="text-xs text-[var(--muted)]">Page not found</div>
-            )
-          ) : (
-            /* 4. Empty Workspace Welcome */
-            <div className="flex flex-col items-center justify-center h-full text-center space-y-3 py-24">
-              <div className="w-12 h-12 rounded-xl bg-[var(--sidebar-bg)] border border-[var(--border)] flex items-center justify-center text-[var(--accent)] font-bold text-lg">
-                M
+              <div className="mx-auto max-w-md px-8 py-24 text-center text-[13px] leading-relaxed text-[var(--muted)]">
+                This page could not be found. It may have been deleted.
               </div>
-              <h2 className="text-lg font-medium">Welcome to MyGotion</h2>
-              <p className="text-xs text-[var(--muted)] max-w-sm">
-                Create a page or database in the sidebar to begin writing and organizing your workspace.
-              </p>
-            </div>
-          )}
+            ))}
         </main>
       </div>
 
-      <QuickSearchModal
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onSelectPage={handleSelectPage}
-      />
-
-      <SyncSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-      />
+      <QuickSearchModal open={searchOpen} onOpenChange={setSearchOpen} onSelectPage={openPage} />
+      <SyncSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
+  );
+}
+
+function PageSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-8 py-10">
+      <div className="h-8 w-2/5 animate-pulse rounded bg-[var(--sidebar-hover)]" />
+      <div className="h-3 w-1/4 animate-pulse rounded bg-[var(--sidebar-hover)]" />
+      <div className="space-y-2 pt-6">
+        {[92, 84, 88, 70, 81].map((w, i) => (
+          <div
+            key={i}
+            className="h-3 animate-pulse rounded bg-[var(--sidebar-hover)]"
+            style={{ width: `${w}%` }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EmptyState({
+  onCreatePage,
+  onCreateDatabase,
+  onOpenSearch,
+  modKey,
+}: {
+  onCreatePage: () => void;
+  onCreateDatabase: () => void;
+  onOpenSearch: () => void;
+  modKey: string;
+}) {
+  return (
+    <div className="flex h-full items-center justify-center px-8">
+      <div className="w-full max-w-[46rem]">
+        <div className="mb-8 flex items-center gap-4">
+          <div className="flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--accent-soft)]">
+            <Sparkles className="h-7 w-7 text-[var(--accent)]" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-[30px] font-bold leading-tight tracking-[-0.025em] text-[var(--foreground)]">
+              Welcome to MyGotion
+            </h1>
+            <p className="mt-1 text-[16px] text-[var(--muted)]">
+              A local-first workspace for notes and tables.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <ActionRow
+            icon={<Plus className="h-6 w-6" />}
+            title="New page"
+            hint="Start writing with blocks"
+            onClick={onCreatePage}
+          />
+          <ActionRow
+            icon={<Table2 className="h-6 w-6" />}
+            title="New database"
+            hint="Track records in a table"
+            onClick={onCreateDatabase}
+          />
+          <ActionRow
+            icon={<Search className="h-6 w-6" />}
+            title="Search everything"
+            hint="Pages and block content"
+            shortcut={`${modKey} K`}
+            onClick={onOpenSearch}
+          />
+        </div>
+
+        <p className="mt-10 text-[13.5px] text-[var(--muted)]">
+          Use the sidebar to navigate your pages and databases, or create something new above.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ActionRow({
+  icon,
+  title,
+  hint,
+  shortcut,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+  shortcut?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center gap-4 rounded-[var(--radius-lg)] border border-transparent px-1 py-2 text-left transition-colors hover:border-[var(--border)] hover:bg-[var(--background-subtle)]"
+    >
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--background)] text-[var(--muted)] transition-colors group-hover:text-[var(--foreground)]">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px] font-medium leading-snug text-[var(--foreground)]">
+          {title}
+        </span>
+        <span className="block text-[14px] leading-snug text-[var(--muted)]">{hint}</span>
+      </span>
+      {shortcut && (
+        <kbd className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1 font-mono text-[12px] text-[var(--muted)]">
+          {shortcut}
+        </kbd>
+      )}
+      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted-faint)]" />
+    </button>
   );
 }

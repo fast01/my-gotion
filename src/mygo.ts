@@ -39,6 +39,7 @@ export interface PageDoc {
   icon?: string;
   cover?: string;
   sortOrder: number;
+  databaseId?: string;
   blocks?: unknown;
   createdAt: number;
   updatedAt: number;
@@ -119,7 +120,7 @@ export const WorkspaceService = {
   createPage(parentID: string, title: string): Promise<PageDoc> {
     return call("WorkspaceService.CreatePage", parentID, title);
   },
-  /** DeleteDatabase deletes a database and all its rows. */
+  /** DeleteDatabase deletes a database, all its rows, and the row pages. */
   deleteDatabase(id: string): Promise<void> {
     return call("WorkspaceService.DeleteDatabase", id);
   },

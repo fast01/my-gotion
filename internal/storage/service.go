@@ -336,8 +336,20 @@ func (s *WorkspaceService) UpdateDatabaseColumns(id string, columns []fs.ColumnD
 	return nil
 }
 
-// DeleteDatabase deletes a database and all its rows.
+// DeleteDatabase deletes a database, all its rows, and the row pages.
 func (s *WorkspaceService) DeleteDatabase(id string) error {
+	db, err := s.dbStore.LoadDatabase(id)
+	if err != nil {
+		return fmt.Errorf("database not found: %w", err)
+	}
+
+	// Rows own a PageDoc each; remove them so no orphan record pages survive.
+	for _, rowID := range db.RowIDs {
+		_ = s.store.DeletePage(rowID)
+		_ = s.index.DeletePage(rowID)
+		_ = s.index.DeleteFTS(rowID)
+	}
+
 	if err := s.dbStore.DeleteDatabase(id); err != nil {
 		return fmt.Errorf("failed to delete database file: %w", err)
 	}
@@ -371,15 +383,22 @@ func (s *WorkspaceService) CreateDatabaseRow(databaseID string, title string, pr
 		UpdatedAt:  now,
 	}
 
-	// Also save as an independent PageDoc so it can be edited as a full document
+	// Row pages are real PageDocs so a record can be opened and edited as a full
+	// document. DatabaseID marks them as records: the page tree excludes them.
 	pageDoc := fs.PageDoc{
-		ID:        rowID,
-		Title:     title,
-		SortOrder: float64(now),
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:         rowID,
+		Title:      title,
+		DatabaseID: databaseID,
+		SortOrder:  float64(now),
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
-	_ = s.store.SavePage(pageDoc)
+	if err := s.store.SavePage(pageDoc); err != nil {
+		return fs.DatabaseRow{}, fmt.Errorf("failed to save row page: %w", err)
+	}
+	if err := s.index.UpsertPage(pageDoc); err != nil {
+		return fs.DatabaseRow{}, fmt.Errorf("failed to index row page: %w", err)
+	}
 
 	if err := s.index.UpsertDatabaseRow(row); err != nil {
 		return fs.DatabaseRow{}, fmt.Errorf("failed to index database row: %w", err)
@@ -423,6 +442,7 @@ func (s *WorkspaceService) UpdateDatabaseRowProperty(databaseID, rowID, title st
 func (s *WorkspaceService) DeleteDatabaseRow(databaseID, rowID string) error {
 	_ = s.store.DeletePage(rowID)
 	_ = s.index.DeletePage(rowID)
+	_ = s.index.DeleteFTS(rowID)
 	_ = s.index.DeleteDatabaseRow(rowID)
 
 	db, err := s.dbStore.LoadDatabase(databaseID)

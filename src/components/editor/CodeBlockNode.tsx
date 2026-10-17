@@ -32,41 +32,45 @@ export function CodeBlockNode({ node, updateAttributes }: NodeViewProps) {
   };
 
   return (
-    <NodeViewWrapper className="relative my-4 rounded-lg border border-[var(--border)] bg-[#f8f9fa] dark:bg-[#1f2428] font-mono text-xs overflow-hidden group">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#f0f2f5] dark:bg-[#161b22] border-b border-[var(--border)] text-[var(--muted)] select-none">
+    <NodeViewWrapper className="group relative my-5 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--background-subtle)]">
+      <div className="flex select-none items-center justify-between border-b border-[var(--border)] bg-[var(--sidebar-bg)] px-3 py-1.5">
         <select
           value={language}
           onChange={(e) => updateAttributes({ language: e.target.value })}
-          className="bg-transparent border-none text-xs text-[var(--muted)] hover:text-[var(--foreground)] focus:outline-none cursor-pointer"
+          className="cursor-pointer border-none bg-transparent font-mono text-[11px] text-[var(--muted)] outline-none transition-colors hover:text-[var(--foreground)]"
         >
           {POPULAR_LANGUAGES.map((lang) => (
-            <option key={lang.value} value={lang.value} className="bg-[var(--card)] text-[var(--foreground)]">
+            <option
+              key={lang.value}
+              value={lang.value}
+              className="bg-[var(--card)] text-[var(--foreground)]"
+            >
               {lang.label}
             </option>
           ))}
         </select>
 
         <button
-          onClick={handleCopy}
-          className="flex items-center gap-1 text-[11px] hover:text-[var(--foreground)] px-2 py-0.5 rounded transition-colors cursor-pointer"
-          title="Copy code"
           type="button"
+          onClick={handleCopy}
+          title="Copy code"
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--muted)] opacity-0 transition-all hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover:opacity-100"
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-green-500" />
-              <span className="text-green-500">Copied!</span>
+              <Check className="h-3 w-3 text-[var(--success)]" />
+              <span className="text-[var(--success)]">Copied</span>
             </>
           ) : (
             <>
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="h-3 w-3" />
               <span>Copy</span>
             </>
           )}
         </button>
       </div>
 
-      <pre className="p-4 overflow-x-auto text-sm leading-relaxed text-[var(--foreground)] font-mono">
+      <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.6] text-[var(--foreground)]">
         <NodeViewContent />
       </pre>
     </NodeViewWrapper>

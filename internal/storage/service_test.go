@@ -17,10 +17,11 @@ func TestWorkspaceService(t *testing.T) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	pagesDir := filepath.Join(tmpDir, "pages")
 	dbPath := filepath.Join(tmpDir, "cache.db")
 
-	svc, err := NewWorkspaceService(pagesDir, dbPath)
+	// NewWorkspaceService takes the workspace root and derives pages/,
+	// databases/ and assets/ beneath it.
+	svc, err := NewWorkspaceService(tmpDir, dbPath)
 	if err != nil {
 		t.Fatalf("NewWorkspaceService failed: %v", err)
 	}
@@ -198,6 +199,17 @@ func TestWorkspaceService(t *testing.T) {
 		t.Fatalf("expected 0 rows after delete, got %d", len(rowsAfterDelete))
 	}
 
+	// Test that row pages stay out of the page tree
+	treeWithRows, err := svc.GetPageTree()
+	if err != nil {
+		t.Fatalf("GetPageTree failed: %v", err)
+	}
+	for _, node := range treeWithRows {
+		if node.ID == row.ID {
+			t.Errorf("database row page %s leaked into the page tree", row.ID)
+		}
+	}
+
 	// Test DeleteDatabase
 	if err := svc.DeleteDatabase(dbDoc.ID); err != nil {
 		t.Fatalf("DeleteDatabase failed: %v", err)
@@ -205,6 +217,10 @@ func TestWorkspaceService(t *testing.T) {
 	dbsAfterDelete, err := svc.ListDatabases()
 	if err != nil || len(dbsAfterDelete) != 0 {
 		t.Fatalf("expected 0 databases after delete, got %d", len(dbsAfterDelete))
+	}
+
+	if _, err := svc.GetPage(row.ID); err == nil {
+		t.Errorf("expected row page %s to be deleted with its database", row.ID)
 	}
 
 	// 9. Test Sync Configuration and Status

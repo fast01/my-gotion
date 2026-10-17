@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import type { ColumnDef } from "../../mygo";
 
 interface PropertyCellProps {
@@ -7,137 +7,196 @@ interface PropertyCellProps {
   onChange: (newValue: unknown) => void;
 }
 
-const SELECT_COLORS: Record<string, string> = {
-  blue: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-  green: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
-  amber: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
-  red: "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300",
-  purple: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300",
-  default: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300",
+interface PillTone {
+  backgroundColor: string;
+  color: string;
+}
+
+const SELECT_COLORS: Record<string, PillTone> = {
+  blue: { backgroundColor: "rgba(35,131,226,0.12)", color: "#1a5fa8" },
+  green: { backgroundColor: "rgba(26,158,95,0.13)", color: "#0f6b40" },
+  amber: { backgroundColor: "rgba(204,139,30,0.16)", color: "#8a5a00" },
+  red: { backgroundColor: "rgba(212,67,51,0.12)", color: "#a52c1e" },
+  purple: { backgroundColor: "rgba(139,92,246,0.14)", color: "#5b31b8" },
+  default: { backgroundColor: "rgba(135,131,120,0.14)", color: "var(--foreground-soft)" },
 };
+
+const DARK_PILL_TONE: Record<string, PillTone> = {
+  blue: { backgroundColor: "rgba(74,158,255,0.18)", color: "#9dc9ff" },
+  green: { backgroundColor: "rgba(61,214,140,0.16)", color: "#7ee7b0" },
+  amber: { backgroundColor: "rgba(224,168,60,0.18)", color: "#ecc36a" },
+  red: { backgroundColor: "rgba(242,112,92,0.18)", color: "#ff9d8c" },
+  purple: { backgroundColor: "rgba(167,139,250,0.2)", color: "#c4b1ff" },
+  default: { backgroundColor: "rgba(255,255,255,0.08)", color: "var(--foreground-soft)" },
+};
+const EMPTY = <span className="text-[var(--muted-faint)]/60">—</span>;
 
 export function PropertyCell({ column, value, onChange }: PropertyCellProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [localText, setLocalText] = useState(() => (value != null ? String(value) : ""));
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  switch (column.type) {
-    case "checkbox":
-      return (
-        <div className="flex items-center justify-center py-1">
-          <input
-            type="checkbox"
-            checked={Boolean(value)}
-            onChange={(e) => onChange(e.target.checked)}
-            className="w-4 h-4 rounded border-[var(--border)] accent-[var(--accent)] cursor-pointer"
-          />
-        </div>
-      );
+  useEffect(() => {
+    if (isEditing) inputRef.current?.select();
+  }, [isEditing]);
 
-    case "number":
-      if (isEditing) {
-        return (
-          <input
-            type="number"
-            autoFocus
-            value={localText}
-            onChange={(e) => setLocalText(e.target.value)}
-            onBlur={() => {
-              setIsEditing(false);
-              const num = parseFloat(localText);
-              onChange(Number.isNaN(num) ? null : num);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                setIsEditing(false);
-                const num = parseFloat(localText);
-                onChange(Number.isNaN(num) ? null : num);
-              }
-            }}
-            className="w-full bg-[var(--background)] px-1.5 py-0.5 border border-[var(--accent)] rounded text-xs outline-none font-mono"
-          />
-        );
-      }
-      return (
-        <div
-          onClick={() => {
-            setLocalText(value != null ? String(value) : "");
-            setIsEditing(true);
-          }}
-          className="w-full h-full min-h-[22px] px-1.5 py-0.5 text-xs font-mono cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 rounded truncate"
-        >
-          {value != null ? String(value) : <span className="text-[var(--muted)]/40">&mdash;</span>}
-        </div>
-      );
+  const beginEdit = () => {
+    setLocalText(value != null ? String(value) : "");
+    setIsEditing(true);
+  };
 
-    case "date":
-      return (
+  const commitNumber = () => {
+    setIsEditing(false);
+    const num = parseFloat(localText);
+    onChange(Number.isNaN(num) ? null : num);
+  };
+
+  const commitText = () => {
+    setIsEditing(false);
+    onChange(localText);
+  };
+
+  if (column.type === "checkbox") {
+    return (
+      <label className="flex h-full cursor-pointer items-center justify-center py-1">
         <input
-          type="date"
-          value={value != null ? String(value) : ""}
-          onChange={(e) => onChange(e.target.value)}
-          className="bg-transparent border-none text-xs text-[var(--foreground)] outline-none cursor-pointer w-full"
+          type="checkbox"
+          checked={Boolean(value)}
+          onChange={(e) => onChange(e.target.checked)}
+          className="h-3.5 w-3.5 cursor-pointer rounded-[3px] accent-[var(--accent)]"
         />
-      );
-
-    case "select": {
-      const selectedOption = column.options?.find((opt) => opt.id === value || opt.name === value);
-      const colorClass = (selectedOption && SELECT_COLORS[selectedOption.color]) || SELECT_COLORS.default;
-
-      return (
-        <select
-          value={value != null ? String(value) : ""}
-          onChange={(e) => onChange(e.target.value)}
-          className={`text-xs px-2 py-0.5 rounded-md border-none outline-none cursor-pointer font-medium ${colorClass}`}
-        >
-          <option value="" className="bg-[var(--card)] text-[var(--foreground)]">
-            None
-          </option>
-          {column.options?.map((opt) => (
-            <option key={opt.id} value={opt.id} className="bg-[var(--card)] text-[var(--foreground)]">
-              {opt.name}
-            </option>
-          ))}
-        </select>
-      );
-    }
-
-    case "text":
-    default:
-      if (isEditing) {
-        return (
-          <input
-            type="text"
-            autoFocus
-            value={localText}
-            onChange={(e) => setLocalText(e.target.value)}
-            onBlur={() => {
-              setIsEditing(false);
-              onChange(localText);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                setIsEditing(false);
-                onChange(localText);
-              }
-            }}
-            className="w-full bg-[var(--background)] px-1.5 py-0.5 border border-[var(--accent)] rounded text-xs outline-none"
-          />
-        );
-      }
-      return (
-        <div
-          onClick={() => {
-            setLocalText(value != null ? String(value) : "");
-            setIsEditing(true);
-          }}
-          className="w-full h-full min-h-[22px] px-1.5 py-0.5 text-xs cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 rounded truncate"
-        >
-          {value != null && String(value).trim() !== "" ? (
-            String(value)
-          ) : (
-            <span className="text-[var(--muted)]/40">&mdash;</span>
-          )}
-        </div>
-      );
+      </label>
+    );
   }
+
+  if (column.type === "date") {
+    return (
+      <input
+        type="date"
+        value={value != null ? String(value) : ""}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full cursor-pointer border-none bg-transparent text-[12px] text-[var(--foreground)] outline-none"
+      />
+    );
+  }
+
+  if (column.type === "select") {
+    const selected = column.options?.find((opt) => opt.id === value || opt.name === value);
+    return (
+      <SelectPill
+        options={column.options ?? []}
+        selected={selected}
+        onChange={(next) => onChange(next)}
+      />
+    );
+  }
+
+  const numeric = column.type === "number";
+
+  if (isEditing) {
+    return (
+      <input
+        ref={inputRef}
+        type={numeric ? "number" : "text"}
+        autoFocus
+        value={localText}
+        onChange={(e) => setLocalText(e.target.value)}
+        onBlur={numeric ? commitNumber : commitText}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (numeric) commitNumber();
+            else commitText();
+          }
+          if (e.key === "Escape") {
+            setLocalText(value != null ? String(value) : "");
+            setIsEditing(false);
+          }
+        }}
+        className={`w-full rounded-[var(--radius-sm)] border border-[var(--accent)] bg-[var(--background)] px-1.5 py-[2px] text-[12px] outline-none ${
+          numeric ? "font-mono tabular-nums" : ""
+        }`}
+      />
+    );
+  }
+
+  const display = value != null ? String(value) : "";
+
+  return (
+    <button
+      type="button"
+      onClick={beginEdit}
+      className={`flex h-[22px] w-full min-w-0 items-center truncate rounded-[var(--radius-sm)] px-1.5 text-left text-[12px] transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${
+        numeric ? "font-mono tabular-nums" : ""
+      }`}
+    >
+      {display.trim() !== "" ? <span className="truncate">{display}</span> : EMPTY}
+    </button>
+  );
+}
+
+function SelectPill({
+  options,
+  selected,
+  onChange,
+}: {
+  options: { id: string; name: string; color: string }[];
+  selected?: { id: string; name: string; color: string };
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const isDark = document.documentElement.classList.contains("dark");
+  const palette = isDark ? DARK_PILL_TONE : SELECT_COLORS;
+  const tone = (selected && palette[selected.color]) || palette.default;
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        style={selected ? tone : undefined}
+        className={`flex h-[22px] max-w-full items-center truncate rounded-full px-2 text-[11.5px] font-medium transition-colors ${
+          selected ? "" : "text-[var(--muted-faint)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+        }`}
+      >
+        <span className="truncate">{selected ? selected.name : "—"}</span>
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-6 z-30 w-40 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--elevated)] p-1 shadow-[var(--shadow-md)]">
+            <button
+              type="button"
+              onClick={() => {
+                onChange("");
+                setOpen(false);
+              }}
+              className="flex w-full items-center rounded-[var(--radius-sm)] px-1.5 py-1 text-left text-[11.5px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)]"
+            >
+              Clear
+            </button>
+            {options.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  onChange(opt.id);
+                  setOpen(false);
+                }}
+                className="flex w-full items-center rounded-[var(--radius-sm)] px-1 py-1 text-left transition-colors hover:bg-[var(--sidebar-hover)]"
+              >
+                <span
+                  style={palette[opt.color] ?? palette.default}
+                  className="truncate rounded-full px-2 py-[1px] text-[11.5px] font-medium"
+                >
+                  {opt.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }

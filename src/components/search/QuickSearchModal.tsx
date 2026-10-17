@@ -52,39 +52,58 @@ export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSear
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-24 bg-black/40 backdrop-blur-xs select-none">
-      <div className="relative w-full max-w-xl mx-4 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex select-none items-start justify-center bg-[rgba(15,15,15,0.4)] px-4 pt-[12vh] backdrop-blur-[2px]"
+      onClick={() => onOpenChange(false)}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-[38rem] overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--elevated)] shadow-[var(--shadow-lg)]"
+      >
         <Command
           shouldFilter={false}
-          className="flex flex-col w-full h-full text-[var(--foreground)]"
+          className="flex flex-col text-[var(--foreground)]"
           onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              onOpenChange(false);
-            }
+            if (e.key === "Escape") onOpenChange(false);
           }}
         >
-          <div className="flex items-center gap-2.5 px-3 py-3 border-b border-[var(--border)]">
-            <Search className="w-4 h-4 text-[var(--muted)] shrink-0" />
+          <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3">
+            <Search className="h-4 w-4 shrink-0 text-[var(--muted)]" />
             <Command.Input
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Search pages or content..."
-              className="w-full bg-transparent border-none text-sm outline-none placeholder:text-[var(--muted)]/50"
+              placeholder="Search pages and content…"
+              className="w-full border-none bg-transparent text-[13.5px] outline-none placeholder:text-[var(--muted-faint)]"
             />
-            {isLoading && <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin shrink-0" />}
+            {isLoading ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent)]" />
+            ) : (
+              <kbd className="shrink-0 rounded border border-[var(--border)] px-1.5 py-px font-mono text-[10px] text-[var(--muted)]">
+                ESC
+              </kbd>
+            )}
           </div>
 
-          <Command.List className="max-h-80 overflow-y-auto p-2 space-y-1">
+          <Command.List className="max-h-[min(24rem,50vh)] overflow-y-auto p-1.5">
             {query.trim() && !isLoading && results.length === 0 && (
-              <div className="py-8 text-center text-xs text-[var(--muted)]">
-                No pages found matching &ldquo;{query}&rdquo;
+              <div className="px-3 py-10 text-center text-[12.5px] text-[var(--muted)]">
+                No results for <span className="font-medium text-[var(--foreground)]">“{query}”</span>
+                <div className="mt-1 text-[11.5px] text-[var(--muted-faint)]">
+                  Try a different keyword or check another page.
+                </div>
               </div>
             )}
 
             {!query.trim() && (
-              <div className="py-6 text-center text-xs text-[var(--muted)]">
-                Type keywords to search across titles and block contents...
+              <div className="px-3 py-8 text-center text-[12px] leading-relaxed text-[var(--muted-faint)]">
+                Search across page titles and block content.
+              </div>
+            )}
+
+            {results.length > 0 && (
+              <div className="px-2 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">
+                {results.length} result{results.length === 1 ? "" : "s"}
               </div>
             )}
 
@@ -96,16 +115,16 @@ export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSear
                   onSelectPage(hit.id);
                   onOpenChange(false);
                 }}
-                className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer transition-colors text-xs hover:bg-[var(--sidebar-hover)] aria-selected:bg-[var(--sidebar-hover)]"
+                className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-2 transition-colors data-[selected=true]:bg-[var(--sidebar-hover)]"
               >
-                <FileText className="w-4 h-4 text-[var(--muted)] shrink-0 mt-0.5" />
+                <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-[var(--foreground)] truncate">
+                  <div className="truncate text-[12.5px] font-medium text-[var(--foreground)]">
                     {hit.title || "Untitled"}
                   </div>
                   {hit.snippet && (
                     <div
-                      className="text-[11px] text-[var(--muted)] mt-0.5 line-clamp-2 [&>mark]:bg-yellow-200 dark:[&>mark]:bg-yellow-800 [&>mark]:text-inherit [&>mark]:rounded-xs"
+                      className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[var(--muted)] [&>mark]:rounded-[2px] [&>mark]:bg-[var(--accent-soft)] [&>mark]:px-0.5 [&>mark]:text-[var(--foreground)]"
                       dangerouslySetInnerHTML={{ __html: hit.snippet }}
                     />
                   )}
@@ -114,9 +133,9 @@ export function QuickSearchModal({ open, onOpenChange, onSelectPage }: QuickSear
             ))}
           </Command.List>
 
-          <div className="px-3 py-2 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--muted)]">
-            <span>Navigation: ↑ ↓ Enter</span>
-            <span>ESC to close</span>
+          <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-1.5 text-[10.5px] text-[var(--muted-faint)]">
+            <span>↑↓ navigate · ↵ open</span>
+            <span>esc close</span>
           </div>
         </Command>
       </div>

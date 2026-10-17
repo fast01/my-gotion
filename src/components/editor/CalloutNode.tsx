@@ -3,53 +3,68 @@ import { NodeViewWrapper, NodeViewContent, type NodeViewProps } from "@tiptap/re
 
 const EMOJI_OPTIONS = ["💡", "📌", "⚠️", "🚨", "✅", "ℹ️", "🔥", "📝"];
 
-const COLOR_CLASSES: Record<string, string> = {
-  default: "bg-[var(--sidebar-bg)] border-[var(--border)]",
-  blue: "bg-blue-50/70 border-blue-200 dark:bg-blue-950/30 dark:border-blue-800/50",
-  green: "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800/50",
-  amber: "bg-amber-50/70 border-amber-200 dark:bg-amber-950/30 dark:border-amber-800/50",
-  red: "bg-red-50/70 border-red-200 dark:bg-red-950/30 dark:border-red-800/50",
+interface CalloutPalette {
+  bg: string;
+  border: string;
+}
+
+const DEFAULT_PALETTE: CalloutPalette = {
+  bg: "var(--background-subtle)",
+  border: "var(--border)",
+};
+
+const COLOR_STYLES: Record<string, CalloutPalette> = {
+  default: DEFAULT_PALETTE,
+  blue: { bg: "rgba(35,131,226,0.07)", border: "rgba(35,131,226,0.26)" },
+  green: { bg: "rgba(26,158,95,0.08)", border: "rgba(26,158,95,0.26)" },
+  amber: { bg: "rgba(204,139,30,0.09)", border: "rgba(204,139,30,0.28)" },
+  red: { bg: "rgba(212,67,51,0.07)", border: "rgba(212,67,51,0.26)" },
 };
 
 export function CalloutNode({ node, updateAttributes }: NodeViewProps) {
   const [showPicker, setShowPicker] = useState(false);
   const icon = (node.attrs.icon as string) || "💡";
   const color = (node.attrs.color as string) || "default";
-
-  const colorClass = COLOR_CLASSES[color] || COLOR_CLASSES.default;
+  const palette = COLOR_STYLES[color] ?? DEFAULT_PALETTE;
 
   return (
-    <NodeViewWrapper className={`relative my-4 flex items-start gap-3 p-4 rounded-lg border ${colorClass} transition-colors`}>
+    <NodeViewWrapper
+      className="relative my-5 flex items-start gap-3 rounded-[var(--radius-lg)] border p-4 transition-colors"
+      style={{ backgroundColor: palette.bg, borderColor: palette.border }}
+    >
       <div className="relative shrink-0 select-none">
         <button
           type="button"
           onClick={() => setShowPicker(!showPicker)}
-          className="text-xl hover:scale-110 active:scale-95 transition-transform flex items-center justify-center w-8 h-8 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[17px] leading-none transition-transform hover:scale-105 active:scale-95"
           title="Change icon"
         >
           {icon}
         </button>
 
         {showPicker && (
-          <div className="absolute top-10 left-0 z-30 p-2 bg-[var(--card)] border border-[var(--border)] rounded-lg shadow-lg flex gap-1 items-center">
-            {EMOJI_OPTIONS.map((e) => (
-              <button
-                key={e}
-                type="button"
-                className="text-lg hover:scale-125 transition-transform p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-                onClick={() => {
-                  updateAttributes({ icon: e });
-                  setShowPicker(false);
-                }}
-              >
-                {e}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setShowPicker(false)} />
+            <div className="absolute left-0 top-9 z-30 flex items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--elevated)] p-1.5 shadow-[var(--shadow-md)]">
+              {EMOJI_OPTIONS.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  className="rounded p-1 text-[15px] transition-transform hover:scale-110 hover:bg-black/5 dark:hover:bg-white/10"
+                  onClick={() => {
+                    updateAttributes({ icon: e });
+                    setShowPicker(false);
+                  }}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
-      <div className="flex-1 min-w-0 pt-0.5 leading-relaxed text-[var(--foreground)]">
+      <div className="min-w-0 flex-1 pt-0.5 text-[var(--foreground)]">
         <NodeViewContent />
       </div>
     </NodeViewWrapper>

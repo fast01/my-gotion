@@ -1,29 +1,173 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #2f3437;
-  --sidebar-bg: #f7f6f3;
-  --sidebar-hover: #ebe9e4;
-  --border: #e9e9e7;
-  --muted: #787774;
-  --card: #ffffff;
-  --accent: #2383e2;
-}
+@layer base {
+  :root {
+    /* Surfaces */
+    --background: #ffffff;
+    --background-subtle: #fbfbfa;
+    --sidebar-bg: #f7f7f5;
+    --sidebar-hover: #eeeceb;
+    --sidebar-active: #e8e6e3;
+    --card: #ffffff;
+    --elevated: #ffffff;
 
-.dark {
-  --background: #191919;
-  --foreground: #d4d4d4;
-  --sidebar-bg: #202020;
-  --sidebar-hover: #2f2f2f;
-  --border: #2e2e2e;
-  --muted: #9b9b9b;
-  --card: #202020;
-  --accent: #2383e2;
-}
+    /* Text */
+    --foreground: #37352f;
+    --foreground-soft: #5f5b53;
+    --muted: #8a8782;
+    --muted-faint: #b3aea6;
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    /* Lines */
+    --border: #e9e9e7;
+    --border-strong: #dedcd8;
+
+    /* Accent */
+    --accent: #2383e2;
+    --accent-hover: #1a70c7;
+    --accent-soft: #e8f1fb;
+    --accent-contrast: #ffffff;
+
+    /* States */
+    --success: #1a9e5f;
+    --warning: #cc8b1e;
+    --danger: #d44333;
+
+    /* Effects */
+    --shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.04);
+    --shadow-md: 0 4px 12px rgba(15, 15, 15, 0.08), 0 1px 2px rgba(15, 15, 15, 0.04);
+    --shadow-lg: 0 16px 48px rgba(15, 15, 15, 0.16), 0 2px 8px rgba(15, 15, 15, 0.08);
+    --ring: rgba(35, 131, 226, 0.35);
+
+    /* Metrics */
+    --sidebar-width: 260px;
+    --header-height: 44px;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 10px;
+    --radius-xl: 14px;
+
+    color-scheme: light;
+  }
+
+  .dark {
+    --background: #191919;
+    --background-subtle: #1c1c1c;
+    --sidebar-bg: #202020;
+    --sidebar-hover: #2a2a2a;
+    --sidebar-active: #333333;
+    --card: #1f1f1f;
+    --elevated: #252525;
+
+    --foreground: #e9e9e7;
+    --foreground-soft: #c4c2be;
+    --muted: #918f8b;
+    --muted-faint: #5f5e5b;
+
+    --border: #2e2e2e;
+    --border-strong: #3b3b3b;
+
+    --accent: #4a9eff;
+    --accent-hover: #6cb1ff;
+    --accent-soft: #1c2a3d;
+    --accent-contrast: #0b1620;
+
+    --success: #3dd68c;
+    --warning: #e0a83c;
+    --danger: #f2705c;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.65), 0 2px 10px rgba(0, 0, 0, 0.4);
+    --ring: rgba(74, 158, 255, 0.4);
+
+    color-scheme: dark;
+  }
+
+  /* Paint the root surface explicitly: WebKitGTK otherwise leaves the window
+     alpha channel unpainted and the desktop wallpaper shows through. */
+  html {
+    background-color: var(--background);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      "Helvetica Neue", Roboto, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-feature-settings: "cv11", "ss01";
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overscroll-behavior: none;
+  }
+
+  /* Default border colour for bare `border` utilities only — layered so
+     `border-transparent` / `border-[…]` utilities still win. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--foreground);
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted-faint);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  /* Thin, quiet scrollbars that fade into the surface. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--muted-faint);
+    background-clip: content-box;
+  }
+
+  .dark input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+  }
 }

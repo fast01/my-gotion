@@ -146,42 +146,30 @@ export function BlockHandle({ editor }: BlockHandleProps) {
 
   return (
     <div
-      style={{
-        position: "fixed",
-        top: `${blockPos.top + 2}px`,
-        left: `${blockPos.left}px`,
-      }}
-      className="z-40 flex items-center"
+      style={{ top: `${blockPos.top + 2}px`, left: `${blockPos.left}px` }}
+      className="fixed z-40 flex items-start"
       ref={menuRef}
     >
-      <div
+      <button
+        type="button"
         draggable
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onClick={() => setMenuOpen(!menuOpen)}
-        className="flex h-5 w-5 items-center justify-center rounded hover:bg-[var(--sidebar-hover)] text-[var(--muted)] hover:text-[var(--foreground)] cursor-grab active:cursor-grabbing transition-colors"
-        title="Drag to reorder, click for actions"
+        title="Drag to reorder · click for actions"
+        className="flex h-5 w-[18px] cursor-grab items-center justify-center rounded-[var(--radius-sm)] text-[var(--muted-faint)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] active:cursor-grabbing"
       >
-        <GripVertical className="h-4 w-4" />
-      </div>
+        <GripVertical className="h-3.5 w-3.5" />
+      </button>
 
       {menuOpen && (
-        <div className="absolute top-6 left-0 z-50 w-48 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg text-xs select-none">
-          <button
-            type="button"
-            onClick={handleDelete}
-            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Delete</span>
-          </button>
-
+        <div className="absolute left-5 top-0 z-50 w-[11.5rem] select-none rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--elevated)] p-1 text-[12px] shadow-[var(--shadow-md)]">
           <button
             type="button"
             onClick={handleDuplicate}
-            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[var(--foreground)] hover:bg-[var(--sidebar-hover)] cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
           >
-            <Copy className="h-3.5 w-3.5 text-[var(--muted)]" />
+            <Copy className="h-3 w-3 text-[var(--muted)]" />
             <span>Duplicate</span>
           </button>
 
@@ -189,84 +177,95 @@ export function BlockHandle({ editor }: BlockHandleProps) {
             <button
               type="button"
               onClick={() => setTurnIntoOpen(!turnIntoOpen)}
-              className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[var(--foreground)] hover:bg-[var(--sidebar-hover)] cursor-pointer"
+              className="flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
             >
-              <div className="flex items-center gap-2">
-                <ArrowRightLeft className="h-3.5 w-3.5 text-[var(--muted)]" />
+              <span className="flex items-center gap-2">
+                <ArrowRightLeft className="h-3 w-3 text-[var(--muted)]" />
                 <span>Turn into</span>
-              </div>
-              <span className="text-[10px] text-[var(--muted)]">▶</span>
+              </span>
+              <span className="text-[9px] text-[var(--muted-faint)]">▸</span>
             </button>
 
             {turnIntoOpen && (
-              <div className="absolute top-0 left-full ml-1 w-44 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg text-xs">
+              <div className="absolute left-full top-0 ml-1 w-[10rem] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--elevated)] p-1 text-[12px] shadow-[var(--shadow-md)]">
                 <button
                   type="button"
                   onClick={() => handleTurnInto("paragraph")}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <Type className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <Type className="h-3 w-3 text-[var(--muted)]" />
                   <span>Text</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("heading", { level: 1 })}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <Heading1 className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <Heading1 className="h-3 w-3 text-[var(--muted)]" />
                   <span>Heading 1</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("heading", { level: 2 })}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <Heading2 className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <Heading2 className="h-3 w-3 text-[var(--muted)]" />
                   <span>Heading 2</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("heading", { level: 3 })}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <Heading3 className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <Heading3 className="h-3 w-3 text-[var(--muted)]" />
                   <span>Heading 3</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("taskList")}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <CheckSquare className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <CheckSquare className="h-3 w-3 text-[var(--muted)]" />
                   <span>To-do list</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("bulletList")}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <List className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <List className="h-3 w-3 text-[var(--muted)]" />
                   <span>Bullet list</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("codeBlock")}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <Code className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <Code className="h-3 w-3 text-[var(--muted)]" />
                   <span>Code block</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleTurnInto("blockquote")}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--sidebar-hover)] cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 transition-colors hover:bg-[var(--sidebar-hover)]"
                 >
-                  <Quote className="h-3.5 w-3.5 text-[var(--muted)]" />
+                  <Quote className="h-3 w-3 text-[var(--muted)]" />
                   <span>Quote</span>
                 </button>
               </div>
             )}
           </div>
+
+          <div className="my-1 h-px bg-[var(--border)]" />
+
+          <button
+            type="button"
+            onClick={handleDelete}
+            className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--danger)] transition-colors hover:bg-[var(--sidebar-hover)]"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span>Delete</span>
+          </button>
         </div>
       )}
     </div>
