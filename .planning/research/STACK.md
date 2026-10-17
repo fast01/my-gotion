@@ -1,7 +1,7 @@
 # Stack Research
 
-**Domain:** Local-First Block-Based Document & Database Workspace (Notion Alternative)  
-**Researched:** 2026-10-15  
+**Domain:** Local-First Notion Clone v1.1 Enhancements (Data Portability, Advanced Views, Advanced Blocks, Organization)
+**Researched:** 2026-10-17
 **Confidence:** HIGH
 
 ---
@@ -12,13 +12,12 @@
 
 | Technology | Version | Purpose | Why Recommended |
 |------------|---------|---------|-----------------|
-| **`egoist/mygo`** | `^0.3.3` | Desktop application shell, OS window management, native Webview embedding, Go ↔ TS IPC bridge | Ultra-lightweight native webview framework (WKWebView on macOS, WebView2 on Windows, WebKitGTK 4.1 on Linux). Achieves 50–70MB idle RAM (vs 400MB–1GB in Electron/Chromium). Zero-cgo architecture via `purego` allows effortless cross-compilation with `CGO_ENABLED=0`. Provides strongly typed Go-to-TypeScript code generation (`mygo generate`), synchronous main-thread event loops, and native window decoration handling. |
-| **`modernc.org/sqlite`** | `^v1.59.0` | Local projection caching, multi-dimensional database table filtering/sorting, FTS5 full-text search index | 100% pure Go port of SQLite (via ccgo) with **zero cgo required** (`CGO_ENABLED=0`). Preserves MyGo's single-binary cross-compilation promise. FTS5 full-text search extension and JSON functions (`json_extract`) are compiled in by default. Excellent WAL (Write-Ahead Logging) concurrency for sub-millisecond query execution. |
-| **`React` & `TypeScript`** | `^19.0.0` / `^5.8.0` | Frontend UI runtime and static type verification | Industry standard for complex desktop GUI engineering. Essential for rich-text block editors, reactive sidebar tree rendering, and high-performance virtualized database tables. Seamless integration with MyGo's generated `src/mygo.ts` client. |
-| **`TipTap`** (`@tiptap/react`, `@tiptap/core`, `@tiptap/pm`) | `^2.27.0` | Headless, modular block editor core | Built on the battle-tested ProseMirror engine without ProseMirror's low-level boilerplate. Headless architecture allows 100% custom styling via Tailwind CSS. First-class support for custom React NodeViews (enabling custom blocks for Callouts, Code Blocks with syntax highlighting, and inline Database Table Views), Notion-like `/` slash command suggestion menus (`@tiptap/suggestion`), and reliable JSON tree serialization matching MyGotion's Scheme 4 document format. |
-| **`github.com/studio-b12/gowebdav`** | `^v0.10.0` | WebDAV client engine for incremental remote synchronization | Actively maintained, battle-tested Go WebDAV client (used in enterprise storage tools and sync agents). Native support for standard RFC 4918 methods, `ReadDir`, streaming `ReadStream`/`WriteStream`, Basic and Digest authentication, and granular HTTP timeout configuration. Cleanly abstracts file operations to match Go's `os.FileInfo` interfaces. |
-| **`Tailwind CSS v4`** (`@tailwindcss/vite`) | `^4.0.0` | Utility-first styling system | The latest generation of Tailwind CSS, natively integrated as a high-performance Vite plugin without separate PostCSS configuration. Instant build and HMR times, CSS variable theming for dark/light mode switching, and precise utility classes for Notion-grade typography and density. |
-| **`Vite`** | `^6.0.0` | Frontend bundler and local development server | Sub-second HMR during development orchestrated by `mygo dev`. Produces optimized, tree-shaken static assets in `dist/` that `mygo build` embeds directly into the compiled Go binary. |
+| **`@tiptap/markdown`** | `^3.32.0` | Bidirectional Markdown import & export for TipTap | Official TipTap v3 Markdown extension (released in TipTap 3.7+ and matching TipTap 3.32). Replaces legacy third-party `tiptap-markdown` and direct ProseMirror AST wrangling. Provides `editor.markdown.parse(md)` to convert markdown strings to TipTap JSON trees, and `editor.markdown.serialize(json)` or `editor.getMarkdown()` to produce clean CommonMark/GFM markdown with table and task list support. |
+| **`@tiptap/html`** (or `@tiptap/core`'s `generateHTML`) | `^3.32.0` | Standalone HTML export without mounting headless DOM elements | Exports Scheme 4 page block trees to clean standalone HTML strings (`generateHTML(json, extensions)`). Zero DOM overhead; perfectly replicates editor rendering schema including custom callouts, code blocks, task lists, and tables. |
+| **Go `archive/zip` + `os`** (Standard Library) | `go 1.27+` (std) | Whole-workspace ZIP backup creation and restore engine | Implemented in Go backend with zero additional dependencies and zero cgo. Packages `pages/*.json`, `databases/*.json`, `assets/*` (and skips temp files like `*.tmp`, `sync_meta.json`). Directly writes to local disk or streams via native OS file paths, avoiding browser webview memory exhaustion (WebKitGTK/WKWebView heap crashes when handling 500MB+ zip blobs in JS memory). |
+| **`@tiptap/extension-mention`** | `^3.32.0` | Notion-style `@mention` inline node (pages, dates, users) | Official TipTap extension matching `@tiptap/core` 3.32. Reuses existing `@tiptap/suggestion` patterns (already working in `src/components/editor/pageLinkSuggestion.ts` and `slashCommandMenu`) for popovers with `@` trigger, producing inline atom mention nodes for pages, dates, or database rows. |
+| **`@tiptap/extension-mathematics` & `katex`** | `^3.32.0` / `^0.16.21` | LaTeX math formula rendering (inline `$..$` and block `$$..$$`) | `@tiptap/extension-mathematics` provides native ProseMirror schema nodes for inline and block LaTeX formulas, input rules (`$...$`), and click-to-edit interaction. `katex` is bundled locally with static CSS (`katex/dist/katex.min.css`) and web fonts, delivering instantaneous, 100% offline TeX rendering without server or external CDN calls. |
+| **`mermaid`** | `^11.4.1` (or `^11.0.0`) | Offline diagram rendering (flowcharts, sequence diagrams, mindmaps) in code/diagram blocks | Industry-standard diagram-as-code library. Supports client-side headless SVG generation via `await mermaid.render(id, code)` inside a custom React NodeView (`MermaidNode`). Configured with `startOnLoad: false` and lazy-imported via Vite `import('mermaid')` code-splitting so the 1MB bundle only loads when a Mermaid block is visible. 100% offline without network requests. |
 
 ---
 
@@ -26,23 +25,10 @@
 
 | Library | Version | Purpose | When to Use |
 |---------|---------|---------|-------------|
-| **`@tiptap/starter-kit`** | `^2.27.0` | Standard formatting suite | Powers standard rich text formatting: Bold, Italic, Strike, Code, Blockquote, BulletList, OrderedList, Heading (H1–H3), and HorizontalRule. |
-| **`@tiptap/extension-task-list` & `@tiptap/extension-task-item`** | `^2.27.0` | Interactive Todo checkboxes | Provides Notion-style task items with toggleable checkbox state, nested indentation, and markdown shortcut `[] `. |
-| **`@tiptap/extension-placeholder`** | `^2.27.0` | Contextual editor hints | Displays Notion-style placeholders (e.g., `"Press '/' for commands..."` or `"Untitled"`) on empty blocks and titles without polluting the data model. |
-| **`@tiptap/suggestion`** | `^2.27.0` | Slash command (`/`) trigger utility | Hooks into character input to detect `/`, calculating popover anchor coordinates for the slash command menu. |
-| **`@tiptap/extension-code-block-lowlight` & `lowlight`** | `^2.27.0` / `^3.3.0` | Syntax highlighted code blocks | Renders code blocks with automatic or manual syntax highlighting (JavaScript, Go, Python, JSON, CSS, Markdown, etc.) inside the editor. |
-| **`@dnd-kit/core` & `@dnd-kit/sortable`** | `^6.3.0` / `^10.0.0` | Pointer-based drag-and-drop toolkit | Used for block drag handles (`:::`) reordering and sidebar page tree drag-and-drop nesting. Bypasses erratic native HTML5 drag-and-drop quirks in Linux WebKitGTK and macOS WKWebView. |
-| **`cmdk`** | `^1.0.4` | Accessible, unstyled command palette | Powers the Slash Command menu (`/`) and Global Quick Search modal (`Cmd+K` / `Ctrl+P`) with instant fuzzy filtering and keyboard navigation. |
-| **`@radix-ui/react-*`** (`dialog`, `dropdown-menu`, `popover`, `tooltip`, `select`) | `^1.1.0` | Headless accessible UI primitives | Provides unstyled, accessible UI components for Settings dialogs, Block handle context menus (Delete, Duplicate, Turn Into), Table column type selectors, and tooltips. |
-| **`lucide-react`** | `^1.16.0` | Notion-style line icons | Clean, consistent, tree-shakeable SVG icon set for sidebar page icons, slash menu icons, database property indicators, and sync badges. |
-| **`zustand`** | `^5.0.3` | Lightweight client-side reactive store | Manages client-only state: active document ID, sidebar expand/collapse, active theme (light/dark/system), multi-select states, and modal visibility. |
-| **`@tanstack/react-query`** | `^5.66.0` | Async server/bridge state management | Coordinates data fetching from the Go backend (`mygo.ts`), caching document projections, handling database table queries, and invalidating caches on Go event emissions (`events.syncStatus.on`, `events.documentUpdated.on`). |
-| **`@tanstack/react-table`** | `^8.21.0` | Headless Database Table engine | Powers the Notion-style multi-dimensional Database Table view. Provides a headless state machine for column definitions, cell renderers, multi-column sorting, row filtering, column resizing, and row selection without imposing HTML/CSS constraints. |
-| **`@tanstack/react-virtual`** | `^3.13.0` | High-performance DOM virtualization | Virtualizes large database tables and infinite page lists so only rows visible in the viewport are rendered, maintaining 60fps scrolling and tiny memory overhead on large workspaces. |
-| **`clsx` & `tailwind-merge`** | `^2.1.1` / `^3.0.0` | Safe dynamic className merging | Implements the standard `cn(...)` utility for conflict-free dynamic Tailwind styling. |
-| **`date-fns`** | `^4.1.0` | Date manipulation and formatting | Formats dates in Database Table date columns, page timestamps, and WebDAV sync logs. |
-| **`golang.org/x/text/unicode/norm`** | `^0.2.0` | Unicode NFC normalization in Go | Critical for cross-platform file paths and WebDAV URLs: normalizes macOS NFD filenames to NFC before sending to remote servers or saving locally. |
-| **`golang.org/x/sync/errgroup`** | `^0.11.0` | Go structured concurrency | Coordinates parallel local file hashing, WebDAV remote file scans, and projection database batch indexing. |
+| **`@dnd-kit/core` & `@dnd-kit/sortable`** | `^6.3.1` / `^10.0.0` | Drag-and-drop orchestration for Kanban boards and block handles | Reuses existing `@dnd-kit` primitives already in `package.json` for multi-column drag-and-drop in Kanban views (moving cards between Select column status buckets) and editor block drag handles (`:::`) without native HTML5 DnD quirks on Linux/macOS webviews. |
+| **`@tanstack/react-table`** | `^8.21.2` | Core data model, filtering, and sorting state for Kanban, Calendar, and Gallery | Reuses the existing TanStack Table instance (`useReactTable`). View modes (Table, Board/Kanban, Calendar, Gallery) are simply different visual renderers driven by the same reactive TanStack Table state machine (`columnFilters`, `sorting`, `globalFilter`). |
+| **`date-fns`** | `^4.1.0` | Calendar grid math (days in month, start of week, week rows) | Lightweight date calculation functions (`startOfMonth`, `endOfMonth`, `startOfWeek`, `endOfWeek`, `eachDayOfInterval`, `isSameMonth`, `isSameDay`, `format`) for the offline custom Calendar grid view. |
+| **Go Loopback Asset Server (`internal/storage/server`)** | Existing internal | Streaming PDF, video, and audio media blocks | No new library. The existing Go loopback HTTP server (`http://127.0.0.1:<port>/assets/<hash>.<ext>`) with `http.ServeFile` already handles Range requests, streaming video/audio buffering, and PDF display in HTML `<video>`, `<audio>`, and `<iframe>` / `<embed type="application/pdf">`. |
 
 ---
 
@@ -50,262 +36,32 @@
 
 | Tool | Purpose | Notes |
 |------|---------|-------|
-| **`mygo` CLI** (`@egoist/mygo-cli`) | Development runner, TS binding generator, release packager | Run via `bunx mygo-cli dev` (starts Vite + Go watcher) or `bunx mygo-cli build` (embeds Vite dist and packages `.app`, `.exe`, or Linux binary). Regenerate typed clients via `mygo generate`. |
-| **`Bun`** | High-performance JS package manager and script runner | Used for frontend dependency installation, running Vite, and running test/lint scripts. Never required at runtime by the packaged app. |
-| **`golangci-lint`** | Static analysis and linting for Go | Configured with `govet`, `errcheck`, `staticcheck`, and concurrency checkers. Ensures code complies with `CGO_ENABLED=0`. |
-| **`Biome`** | Lightning-fast TypeScript formatter and linter | Instant formatting and linting for frontend React and TypeScript source files. |
+| **Vite Dynamic Import Chunking** | Splits heavy offline libraries (`mermaid`, `katex`) | Configured in `vite.config.ts` via standard dynamic `import('mermaid')` to keep initial webview load sub-50ms. |
+| **`mygo generate`** | Go ↔ TS IPC bridge contract generation | Automatically exposes new Go methods (`ExportMarkdown`, `ExportHTML`, `CreateWorkspaceZip`, `RestoreWorkspaceZip`, `OpenNativeSaveDialog`, `OpenNativeOpenDialog`) to `src/mygo.ts`. |
 
 ---
 
 ## Installation
 
-### Frontend (React + TipTap + Tailwind + Radix)
+### Frontend Packages (React 19 + TipTap 3.32)
 
 ```bash
-# Core Frontend Packages
-bun add react react-dom @tiptap/react @tiptap/core @tiptap/pm
+# TipTap Official v3 Extensions for v1.1
+npm install @tiptap/markdown@^3.32.0 @tiptap/extension-mention@^3.32.0 @tiptap/extension-mathematics@^3.32.0
 
-# TipTap Extensions
-bun add @tiptap/starter-kit @tiptap/extension-task-list @tiptap/extension-task-item \
-  @tiptap/extension-placeholder @tiptap/suggestion @tiptap/extension-code-block-lowlight lowlight
+# Math & Diagram Rendering (Offline Bundled)
+npm install katex@^0.16.21 mermaid@^11.4.1
 
-# UI, Drag-and-Drop & Accessibility Primitives
-bun add @radix-ui/react-dialog @radix-ui/react-dropdown-menu @radix-ui/react-popover \
-  @radix-ui/react-tooltip @radix-ui/react-select cmdk @dnd-kit/core @dnd-kit/sortable \
-  lucide-react clsx tailwind-merge date-fns
+# Date Utilities for Calendar View
+npm install date-fns@^4.1.0
 
-# State Management & Async Queries
-bun add zustand @tanstack/react-query
-
-# MyGo Frontend Runtime Bridge
-bun add mygo-runtime
-
-# Development Dependencies
-bun add -D @egoist/mygo-cli vite @tailwindcss/vite tailwindcss \
-  typescript @types/react @types/react-dom @biomejs/biome
+# Type Definitions
+npm install -D @types/katex@^0.16.7
 ```
 
-### Backend (Go Module Dependencies)
+### Backend (Go Module)
 
-```bash
-# Pure-Go SQLite Driver (Zero CGO)
-go get modernc.org/sqlite@v1.59.0
-
-# Dedicated WebDAV Client Library
-go get github.com/studio-b12/gowebdav@v0.10.0
-
-# Unicode Normalization & Concurrency Utilities
-go get golang.org/x/text@v0.22.0
-go get golang.org/x/sync@v0.11.0
-
-# MyGo Desktop Framework
-go get github.com/egoist/mygo@latest
-```
-
----
-
-## Architecture Deep-Dive
-
-### 1. `egoist/mygo` Binding & IPC Architecture
-
-MyGo bridges the Go desktop runtime with the OS native webview through a high-performance, strongly typed architecture:
-
-```
-[ Go Main Process ]
-      │  mygo.Bind(AppService{})
-      ▼
-[ tsgen / Code Generator ] ──► Generates [ src/mygo.ts ]
-      │
-      ▼
-[ IPC Message Handler ] ◄── postMessage(JSON) ── [ Bridge Runtime (window.mygo) ]
-      │                                                ▲
-      ▼  Batched __mygo.receive(...)                   │
-[ System Webview (WKWebView / WebView2 / WebKitGTK) ] ─┘
-```
-
-#### How Go Bindings Work (`mygo.Bind`)
-- Services are defined as plain Go structs with exported methods:
-  ```go
-  type DocumentService struct {
-      storage *storage.Engine
-  }
-  
-  func (s *DocumentService) LoadDocument(ctx context.Context, id string) (*DocumentDTO, error) {
-      // ctx carries CallerWindow information if window manipulation is required
-      return s.storage.GetDocument(id)
-  }
-  
-  func main() {
-      mygo.Bind(&DocumentService{storage: engine})
-      app.Run()
-  }
-  ```
-- Running `mygo generate` (or during `mygo dev`) inspects bound structs using Go reflection and generates fully typed TypeScript functions in `src/mygo.ts`:
-  ```ts
-  import { DocumentService } from "./mygo";
-  const doc = await DocumentService.loadDocument("page-123"); // Returns Promise<DocumentDTO>
-  ```
-- Method arguments and return types are serialized over the bridge using Go's optimized `encoding/json/v2` wire protocol. Any panic inside a bound Go method is safely recovered and returned to the frontend as a rejected Promise error with a full stack trace.
-
-#### Typed Event Bus (`mygo.NewEvent[T]`)
-- Background workers (such as the WebDAV sync loop or file watcher) communicate asynchronously with the frontend via typed events:
-  ```go
-  type SyncStatusPayload struct {
-      State       string `json:"state"` // "idle" | "syncing" | "error"
-      Progress    int    `json:"progress"`
-      LastSync    string `json:"lastSync"`
-      ErrorMsg    string `json:"errorMsg,omitempty"`
-  }
-  
-  var SyncStatusChanged = mygo.NewEvent[SyncStatusPayload]("sync:status")
-  
-  // Broadcast to all open windows:
-  SyncStatusChanged.Broadcast(SyncStatusPayload{State: "syncing", Progress: 45})
-  ```
-- In the frontend, listeners subscribe via generated event wrappers:
-  ```ts
-  import { events } from "./mygo";
-  
-  const unsubscribe = events.syncStatus.on((status) => {
-      syncStore.setState({ state: status.state, progress: status.progress });
-  });
-  ```
-- **Guaranteed Delivery:** MyGo queues events until the page fires `DOMContentLoaded`, guaranteeing that events emitted during app launch are never lost.
-
-#### Native OS Webviews & Zero-cgo
-- **macOS:** Purego loads `AppKit.framework` and `WebKit.framework` dynamically through the Objective-C runtime. WKWebView runs out-of-process.
-- **Windows:** Windows syscalls and COM interfaces communicate directly with the Evergreen WebView2 Runtime (`msedgewebview2.exe`).
-- **Linux:** Purego `dlopen`s GLib, GTK 3, and WebKitGTK 4.1.
-- **Result:** Builds require no cross-compilers (`CGO_ENABLED=0`), creating a clean, standalone executable.
-
----
-
-### 2. Pure-Go SQLite (`modernc.org/sqlite`) & Scheme 4 Storage
-
-Scheme 4 establishes a strict architectural boundary: **Individual JSON files are the Single Source of Truth; SQLite is an ephemeral, disposable projection cache.**
-
-```
-[ Disk: Single Source of Truth ]
-  ├── pages/
-  │    ├── page-1.json (Block Tree)
-  │    └── page-2.json (Table Records)
-  └── workspaces.json (Tree Hierarchy)
-          │
-          │ Atomic Write (.tmp -> os.Rename)
-          ▼
-[ Go Projection Indexer ]
-          │
-          ▼ SQL Batch Upsert
-[ SQLite Projection Database (cache/projection.db) ]
-  ├── pages_index (id, title, parent_id, updated_at, icon)
-  ├── database_rows (id, database_id, properties_json, created_at)
-  └── pages_fts (Full-text virtual table: id, title, content_text)
-```
-
-#### Connection Pooling & Concurrency Setup
-SQLite in WAL mode allows multiple concurrent readers and exactly one writer. In a Go application using `database/sql`, improper connection pool configuration can cause `database is locked (5)` errors.
-
-**Best Practice Configuration for MyGotion:**
-```go
-func OpenProjectionDB(dbPath string) (*sql.DB, error) {
-    // Enable WAL mode, busy timeout, and memory cache tuning via DSN parameters
-    dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", dbPath)
-    
-    db, err := sql.Open("sqlite", dsn)
-    if err != nil {
-        return nil, err
-    }
-    
-    // SQLite allows only one writer at a time.
-    // Setting MaxOpenConns to 1 eliminates locked database errors completely.
-    // For single-user desktop workloads, 1 connection handles 5,000+ queries/sec.
-    db.SetMaxOpenConns(1)
-    db.SetMaxIdleConns(1)
-    db.SetConnMaxLifetime(0) // Keep connection open
-    
-    return db, nil
-}
-```
-
-#### FTS5 Full-Text Search Configuration
-`modernc.org/sqlite` compiles SQLite with `SQLITE_ENABLE_FTS5` enabled by default:
-```sql
--- Virtual FTS5 table for instant workspace search
-CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
-    id UNINDEXED,
-    title,
-    content_text,
-    tokenize = 'unicode61 remove_diacritics 2'
-);
-
--- Fast ranking query
-SELECT id, title, snippet(pages_fts, 1, '<mark>', '</mark>', '...', 16) AS snippet, rank
-FROM pages_fts
-WHERE pages_fts MATCH ?
-ORDER BY rank
-LIMIT 20;
-```
-
-#### JSON Projection for Database Tables
-Notion Database rows have dynamic schemas (user-defined properties). SQLite's native JSON support indexes arbitrary properties:
-```sql
-CREATE TABLE IF NOT EXISTS database_rows (
-    id TEXT PRIMARY KEY,
-    database_id TEXT NOT NULL,
-    properties JSON NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_database_rows_db ON database_rows(database_id);
-
--- Filter query extracting typed properties directly via SQL:
-SELECT id, properties
-FROM database_rows
-WHERE database_id = 'db-todo'
-  AND json_extract(properties, '$.Status') = 'Done'
-ORDER BY json_extract(properties, '$.DueDate') ASC;
-```
-
----
-
-### 3. Editor Core: TipTap as the Headless Block Engine
-
-#### Why TipTap Wins for MyGotion
-1. **Headless & Tailwind Native:** Unlike Editor.js or BlockSuite, TipTap applies zero default CSS. Every block component, popover, and handle is styled directly with Tailwind CSS.
-2. **ProseMirror Under the Hood:** ProseMirror is the gold standard for rich-text state management (used by The New York Times, Atlassian, GitBook). Immutable transaction steps ensure clean undo/redo history without cursor jumping.
-3. **Custom React NodeViews:** Complex Notion blocks (Callout, Code Sandbox, Image attachment with local streaming, Inline Database Table) are rendered as standard React components wrapped in TipTap's `ReactNodeViewRenderer`.
-4. **Clean Tree Serialization:** ProseMirror documents are JSON trees:
-   ```json
-   {
-     "type": "doc",
-     "content": [
-       { "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "Project Plan" }] },
-       { "type": "taskList", "content": [
-           { "type": "taskItem", "attrs": { "checked": true }, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Setup MyGo" }] }] }
-       ]}
-     ]
-   }
-   ```
-   This schema translates 1:1 to Scheme 4 document files stored on disk.
-
----
-
-### 4. WebDAV Sync Engine: `studio-b12/gowebdav`
-
-#### Why Not `golang.org/x/net/webdav`?
-`golang.org/x/net/webdav` is exclusively a **server-side implementation** (providing `webdav.Handler` and `webdav.FileSystem`). It does not provide a WebDAV client.
-
-#### Why `studio-b12/gowebdav` Over `emersion/go-webdav`?
-While `emersion/go-webdav` is a capable RFC-compliant library, `studio-b12/gowebdav`:
-- Provides high-level file system abstractions (`ReadDir`, `ReadStream`, `WriteStream`, `MkdirAll`, `Stat`) that match standard Go `os` workflows.
-- Has extensive field testing with diverse commercial WebDAV servers (Nutstore/坚果云, Nextcloud, Synology DSM, QNAP, InfiniCLOUD, and Nginx).
-- Handles HTTP 301/302 redirects and Basic/Digest auth negotiation transparently.
-
-#### Critical Sync Implementation Rules
-1. **Never use `Depth: infinity`:** Always scan directories incrementally using `Depth: 1` recursion to prevent 403 Forbidden errors on Nextcloud and Apache.
-2. **Compound Change Detection:** Compare `(ETag, Content-Length, ModTime)`. If remote ETag is weak (`W/"..."`) or absent, fall back to SHA-256 content hashes.
-3. **No WebDAV `LOCK` Verbs:** Nutstore and lightweight WebDAV daemons reject `LOCK` with `405 Method Not Allowed`. Rely on atomic conditional `PUT` or timestamp comparisons.
-4. **Deterministic Conflict Files:** When a concurrent edit is detected during sync, never overwrite local or remote data. Save the local modified document as `<id>.conflict-<device>-<timestamp>.json` and pull the remote copy.
+No new Go module dependencies required (`go 1.27.2` standard library `archive/zip`, `compress/flate`, `io`, `path/filepath`, `net/http` provides all required capabilities).
 
 ---
 
@@ -313,17 +69,13 @@ While `emersion/go-webdav` is a capable RFC-compliant library, `studio-b12/goweb
 
 | Recommended | Alternative | When to Use Alternative |
 |-------------|-------------|-------------------------|
-| **`egoist/mygo`** | **Tauri v2** | Choose Tauri v2 if you are already invested in Rust, require mobile targets (iOS/Android) immediately, or have complex multi-threaded Rust crates. For a Go-centric backend with zero-cgo compilation, MyGo is significantly faster to develop with simpler toolchains. |
-| **`egoist/mygo`** | **Wails v2/v3** | Choose Wails if you need older, mature community plugins. However, Wails v2 requires cgo on Windows/Linux and has a heavier runtime footprint than MyGo's purego architecture. |
-| **`egoist/mygo`** | **Electron** | Choose Electron only if you strictly require bundled Chromium parity across all platforms and do not care about 500MB+ memory usage or 150MB+ bundle downloads. |
-| **`modernc.org/sqlite`** | **`mattn/go-sqlite3`** | Choose `mattn/go-sqlite3` only if you require maximum C-level raw execution speed in a Linux-only server environment where a local C compiler (gcc) is permanently available. Never use it in a cross-platform zero-cgo desktop app. |
-| **`modernc.org/sqlite`** | **Flat JSON files without SQLite** | Suitable only for tiny toy projects (<10 pages). For a Notion clone with multi-dimensional database tables, parsing 500 JSON files to sort or filter by property takes seconds; SQLite executes it in <1ms. |
-| **`TipTap`** | **`BlockSuite` (AFFiNE)** | Choose BlockSuite if you are building an exact AFFiNE clone and want their entire proprietary collaborative CRDT workspace engine (OctoBase + Yjs). Avoid for custom file-based Scheme 4 architectures due to high coupling and massive bundle size. |
-| **`TipTap`** | **`Editor.js`** | Choose Editor.js only for simple blog post publishing forms. It has poor nested block capabilities (cannot nest lists/tables inside quotes or toggles), clumsy React lifecycle wrappers, and disruptive cursor jumps. |
-| **`TipTap`** | **`Novel`** | Novel is an unmaintained reference package combining TipTap + Tailwind. It is better to use TipTap directly to retain full control over extension versions, schema definitions, and custom NodeViews. |
-| **`studio-b12/gowebdav`** | **`emersion/go-webdav`** | `emersion/go-webdav` is an excellent alternative if you need both CalDAV/CardDAV support or want strict low-level control over RFC 4918 XML properties. |
-| **`Tailwind CSS v4`** | **CSS Modules / SCSS** | Choose CSS Modules if you dislike utility classes. For rapid Notion-like UI reproduction with dark mode support, Tailwind CSS is unmatched in productivity. |
-| **`Zustand`** | **Redux Toolkit** | Redux Toolkit is over-engineered for a desktop client whose primary server data is managed by TanStack Query and whose backend logic resides in Go. |
+| **`@tiptap/markdown`** | `unified` / `remark` / `rehype` | Unified pipeline is superior for generic AST transformations across different markup targets (e.g. AsciiDoc, MDX), but introduces massive overhead and impedance mismatch when serializing/deserializing TipTap's ProseMirror JSON documents. `@tiptap/markdown` operates directly on TipTap extension schemas. |
+| **`@tiptap/markdown`** | `tiptap-markdown` (aguingand) | Legacy community package used in TipTap v2. The author officially deprecated it in favor of TipTap 3's official `@tiptap/markdown`. |
+| **`@tiptap/markdown`** | `prosemirror-markdown` | Requires manually writing custom ProseMirror `MarkdownParser` and `MarkdownSerializer` specs for every custom node (callouts, toggles, task lists, page links). `@tiptap/markdown` already handles standard and custom TipTap nodes. |
+| **Go-side `archive/zip` + Native Dialog** | Client-side `JSZip` + `FileSaver.js` | JSZip forces the webview to buffer entire workspaces (including hundreds of megabytes of media assets) into WebKit/V8 ArrayBuffers, triggering out-of-memory crashes in embedded desktop webviews. Go standard library streams directly from filesystem to zip file on disk with zero memory overhead. |
+| **TanStack Table + `@dnd-kit`** | Dedicated Kanban/Calendar libraries (e.g., `@hello-pangea/dnd`, `react-big-calendar`, `FullCalendar`) | External view-specific libraries impose rigid DOM structures, bulky dependencies (FullCalendar is >300KB and requires commercial licenses or legacy styling), and diverge data models. TanStack Table already holds filtered/sorted row state; custom React components for Board, Calendar, and Gallery render that exact state. |
+| **`@tiptap/extension-mathematics`** | Direct custom KaTeX NodeView | The official extension already wires ProseMirror input rules (`$...$`), decorations, and inline/block node schemas. Building from scratch is reinventing tested AST logic. |
+| **Custom Synced Block Node (Reference by UUID)** | TipTap Collaboration / Yjs (`y-tiptap`) | Yjs is designed for real-time multiplayer WebRTC/WebSocket editing. For local Notion-style synced blocks, an atom block holding a referenced `syncedBlockId` (stored in Scheme 4 `data/pages/<id>.json` or `data/blocks/<id>.json`) rendered reactively via TanStack Query is vastly simpler and syncs cleanly via WebDAV without CRDT vector clock drift. |
 
 ---
 
@@ -331,34 +83,70 @@ While `emersion/go-webdav` is a capable RFC-compliant library, `studio-b12/goweb
 
 | Avoid | Why | Use Instead |
 |-------|-----|-------------|
-| **`mattn/go-sqlite3`** | Strictly requires cgo (`CGO_ENABLED=1`). Requires installing MinGW-w64 on Windows and gcc on Linux, destroying MyGo's zero-cgo cross-compilation capability. | **`modernc.org/sqlite`** (100% pure Go, compiles cleanly on all platforms with zero toolchains). |
-| **`golang.org/x/net/webdav`** (as client) | It is a WebDAV **server** implementation only. It provides `webdav.Handler` and `webdav.Dir` for serving files, but contains no client structs or HTTP sync methods. | **`github.com/studio-b12/gowebdav`** |
-| **WebDAV `LOCK` / `UNLOCK` Verbs** | Many popular personal and commercial WebDAV providers (including Nutstore/坚果云 and custom Nginx setups) reject `LOCK` with `405 Method Not Allowed`, or lock tokens expire unpredictably, causing syncing deadlocks. | **Optimistic file-level version checks** with atomic `PUT` and deterministic conflict copy generation. |
-| **WebDAV `Depth: infinity`** | Modern servers (Nextcloud, Apache, Synology) explicitly block `Depth: infinity` with `403 Forbidden` or `501 Not Implemented` to prevent DoS attacks. | Recursive directory traversal using **`Depth: 1`** exclusively. |
-| **Monolithic `.sqlite` Sync over WebDAV** | Uploading/downloading an active `.sqlite` database file over WebDAV causes inevitable binary file corruption, sync locks, and catastrophic data loss if edits occur concurrently on two devices. | **Scheme 4 Storage:** Sync individual document JSON files (`/pages/<id>.json`); generate the SQLite projection locally per device. |
-| **Raw `file://` URLs in Webview** | Loading local file attachments (e.g., `file:///path/to/asset.png`) is blocked by WKWebView (macOS) and WebKitGTK (Linux) security sandboxes, breaking image rendering. | **Serve assets via Go custom scheme handler** (e.g., `mygo://localhost/assets/...`) or loopback HTTP with CORS headers. |
-| **Native HTML5 Drag & Drop (`dataTransfer`)** | HTML5 drag-and-drop behaves inconsistently across Linux WebKitGTK, Windows WebView2, and macOS WKWebView, often causing erratic drop cancellation or cursor freezing. | **`@dnd-kit/core`** (operates via synthetic pointer events, ensuring identical behavior across all webview engines). |
-| **Real-Time CRDT Collaboration in V1** | Adding Yjs/Automerge CRDT WebSocket rooms for multi-cursor live collaboration introduces massive network complexity and split-brain risks over asynchronous WebDAV file storage. | **Document-level atomic JSON sync** with debounced background synchronization. |
+| **`tiptap-markdown` (aguingand)** | Deprecated by author after TipTap 3.7+ introduced official `@tiptap/markdown`. Lacks compatibility with TipTap 3.32 custom node schemas. | `@tiptap/markdown` (`^3.32.0`). |
+| **`JSZip` / `jszip`** | Creating multi-megabyte or gigabyte workspace zip backups in the JavaScript thread locks the UI and crashes webview processes (`WKWebView` WebContent process crash, `WebKitGTK` OOM). | Go backend `archive/zip` streaming directly on disk. |
+| **`FullCalendar` / `react-big-calendar`** | Massive bundle size (>400KB), incompatible theming with Tailwind v4, heavyweight date engines (moment/luxon), unnecessary scheduling features. | Lightweight offline date grid (`date-fns` + 100-line React grid mapping TanStack Table rows by date property). |
+| **`react-kanban` / `react-beautiful-dnd`** | `react-beautiful-dnd` is abandoned and broken on React 19. Standalone kanban packages force separate data stores. | `@dnd-kit/core` + TanStack Table (already in project stack). |
+| **`MathJax`** | 10x slower render time than KaTeX, massive font/asset payload, complex DOM rendering. | `katex` + `@tiptap/extension-mathematics`. |
+| **Remote Mermaid CDN (`cdn.jsdelivr.net`)** | Violates local-first, offline-first architectural requirements. Fails when user is offline. | Bundled `mermaid` package compiled into local Vite assets. |
+| **External PDF Readers (`pdfjs-dist` / `react-pdf`)** | Adds 2MB+ worker scripts and canvas rendering overhead for simple document embedding. | Native webview PDF rendering via `<embed src="http://127.0.0.1:<port>/assets/<hash>.pdf" type="application/pdf" />` or `<iframe>`. |
+| **Hosted Workspace Services** | Contradicts single-binary zero-cgo local-first mandate. | Scheme 4 multi-workspace directory routing (`~/.config/my-gotion/workspaces/<name>/`). |
 
 ---
 
 ## Stack Patterns by Variant
 
-### If serving local image/file attachments:
-- **Use:** A custom Go protocol handler (`Protocol.Handle("asset", ...)` in MyGo) or an internal loopback HTTP handler.
-- **Because:** Modern webviews strictly isolate `file://` URLs, preventing web pages from displaying local filesystem files. Serving via `asset://localhost/...` with `Access-Control-Allow-Origin: *` works seamlessly across macOS, Linux, and Windows.
+### Theme 1: Data Portability (Markdown, HTML, ZIP)
+- **Markdown Export:** Call `@tiptap/markdown`'s `MarkdownManager` or `editor.markdown.serialize(page.blocks)` in frontend, or pass blocks to Go to write directly to a user-chosen `.md` file path via Go file dialog.
+- **Markdown Import:** Read markdown file via Go, send text to frontend, invoke `editor.markdown.parse(markdownText)` to generate TipTap JSON, then insert into Scheme 4 storage.
+- **HTML Export:** Use `generateHTML(blocks, getEditorExtensions())` from `@tiptap/core` / `@tiptap/html`, wrap with a styled boilerplate HTML template (including embedded Tailwind CSS styles or inline classes), and write to disk via Go.
+- **Whole-Workspace Backup/Restore:** 
+  1. Frontend clicks "Export Workspace Backup".
+  2. Frontend asks Go: `mygo.call("CreateWorkspaceZip", targetPath)`.
+  3. Go traverses `data/pages`, `data/databases`, `data/assets`, writes zip entries with standard deflation, skipping cache/lock files.
+  4. Restore: Go unzips into a target directory, triggers SQLite index rebuild (`rebuildIndex()`), and emits a refresh event to the frontend.
 
-### If running database table filters & sorts:
-- **Use:** SQL queries executed against the local `modernc.org/sqlite` projection database (`cache/projection.db`), streaming rows to the frontend via MyGo IPC.
-- **Because:** Performing complex filtering, multi-column sorting, and pagination across thousands of records in JavaScript is memory-heavy and slow. SQLite projection queries execute in sub-millisecond time.
+### Theme 2: Database Advanced Views (Kanban, Calendar, Gallery)
+- **Unified State Machine:** All views consume `useReactTable({ data: rows, columns, state: { columnFilters, sorting } })`.
+- **Kanban Board:** Groups `table.getRowModel().rows` by a target `select` property. Columns represent select options. Dragging a card between columns uses `@dnd-kit/core` to update the row's property value and persist via Scheme 4 `UpdateRow`.
+- **Calendar Grid:** `date-fns` generates the 35 or 42 grid cells (weeks x days) for the selected month. Rows with matching `date` property appear inside day cells. Drag-and-drop or click changes the date property.
+- **Gallery Cards:** Grid layout (`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4`) rendering row title, cover/preview image (from asset store or page content), and selected visible properties.
+- **View Configuration Storage:** Persisted in `DatabaseDoc.views` array inside Scheme 4 JSON:
+  ```ts
+  interface DatabaseViewDef {
+    id: string;
+    name: string;
+    type: "table" | "board" | "calendar" | "gallery";
+    filter: ColumnFilter[];
+    sort: ColumnSort[];
+    groupByColumnId?: string; // for Kanban
+    dateColumnId?: string;    // for Calendar
+    visibleColumnIds: string[];
+  }
+  ```
 
-### If executing WebDAV sync against diverse servers (Nutstore, Nextcloud, Synology):
-- **Use:** Path NFC normalization (`golang.org/x/text/unicode/norm`), `Depth: 1` collection traversal, compound change detection `(ETag, Content-Length, ModTime)`, and debounced auto-sync (2–3 seconds after editing stops).
-- **Because:** Cloud providers diverge significantly in RFC compliance. Strict sanitization and defensive change detection prevent infinite upload loops and path encoding errors.
+### Theme 3: Advanced Editor Blocks
+- **@Mentions:** `@tiptap/extension-mention` configured with suggestion dropdown (using existing `cmdk` or popup pattern) supporting `@Page`, `@Date`, and `@Database`.
+- **Math Formulas:** `@tiptap/extension-mathematics` with `katex/dist/katex.min.css`. When cursor enters math node, shows raw LaTeX input popover; when blurred, KaTeX renders crisp mathematical typography.
+- **Mermaid Diagrams:** Custom TipTap block node `MermaidBlock`. In edit mode: text area for Mermaid syntax. In preview mode: `mermaid.render()` outputs SVG directly into the node view.
+- **Media Blocks (PDF, Video, Audio):** 
+  - File uploaded via existing `WorkspaceService.UploadAsset`.
+  - Media block node stores asset URL `http://127.0.0.1:<port>/assets/<hash>.<ext>`.
+  - Video uses standard HTML5 `<video controls src="...">`.
+  - Audio uses HTML5 `<audio controls src="...">`.
+  - PDF uses `<iframe src="..." class="w-full h-[600px] border rounded" />`.
+- **Synced Blocks:**
+  - Storage: Scheme 4 stores reusable block trees in `data/synced_blocks/<id>.json` (or inside a dedicated page).
+  - TipTap Node: `SyncedBlockNode` with attribute `syncedBlockId`.
+  - NodeView fetches content via TanStack Query and renders the inner block editor. Editing updates the master synced block and invalidates queries across open views.
 
-### If handling document editing state:
-- **Use:** TipTap editor state inside React components, saving debounced document snapshots to Go via `DocumentService.SaveDocument(id, json)`.
-- **Because:** Isolating rich text editing transactions inside TipTap keeps the UI responsive (60fps typing). Atomic file writes in Go (`.tmp` file followed by `os.Rename`) guarantee zero data corruption even if the power is cut mid-save.
+### Theme 4: Workspace Organization (Templates, Favorites, Recent, Multi-Workspace)
+- **Storage-Level Design (Zero New Libraries):**
+  - **Templates:** Stored as ordinary `PageDoc` with `isTemplate: true` under `data/pages/`. When creating a page "From Template", the backend deep-copies the template's `blocks` tree with new UUIDs.
+  - **Favorites & Recents:** Stored in a lightweight local config file `workspace_meta.json` (or cached in SQLite `meta` table):
+    - `favoritePageIds: string[]`
+    - `recentPages: { id: string; viewedAt: number }[]` (capped at 20 entries)
+  - **Multi-Workspace:** Go `WorkspaceService` takes active workspace directory as configuration. Switching workspaces closes the current SQLite index, mounts the new directory, starts the asset server for the new directory, and notifies the frontend.
 
 ---
 
@@ -366,26 +154,53 @@ While `emersion/go-webdav` is a capable RFC-compliant library, `studio-b12/goweb
 
 | Package A | Compatible With | Notes |
 |-----------|-----------------|-------|
-| `egoist/mygo@0.3.3` | `Go >= 1.27` | Requires modern Go toolchain for `CGO_ENABLED=0` purego support. |
-| `egoist/mygo@0.3.3` | `WebKitGTK >= 4.1` (Linux) | Requires `libwebkit2gtk-4.1-0` on Debian/Ubuntu or equivalent GTK3 library. |
-| `egoist/mygo@0.3.3` | `WebView2 Runtime` (Windows) | Pre-installed on Windows 11; auto-detected via Evergreen registry on Windows 10. |
-| `modernc.org/sqlite@v1.59.0` | `Go >= 1.24` | Fully compatible with standard library `database/sql`. Driver name is `"sqlite"`. |
-| `@tiptap/react@2.27.x` | `React ^19.0.0` or `^18.3.1` | Fully compatible with React 18 and React 19 concurrent features. |
-| `@tailwindcss/vite@4.0.x` | `Vite ^6.0.0` | Native Vite plugin architecture; eliminates `postcss.config.js` and `tailwind.config.js`. |
-| `@dnd-kit/core@6.3.x` | `React ^19.0.0` | Provides smooth drag-and-drop using PointerEvents across all OS webview engines. |
-| `github.com/studio-b12/gowebdav@v0.10.0` | `Go >= 1.22` | Standard pure Go network library; no external dependencies. |
+| `@tiptap/markdown@^3.32.0` | `@tiptap/core@^3.32.0` | Official first-party extension matching exact TipTap minor version. |
+| `@tiptap/extension-mention@^3.32.0` | `@tiptap/react@^3.32.0` | Fully compatible with React 19 and `@tiptap/suggestion`. |
+| `@tiptap/extension-mathematics@^3.32.0` | `katex@^0.16.21` | Requires peer dependency `katex` and CSS import. |
+| `mermaid@^11.4.1` | `vite@^6.2.0` / `react@^19.0.0` | Must be code-split / dynamic-imported to avoid inflating main editor bundle. |
+| `@tanstack/react-table@^8.21.2` | `@dnd-kit/core@^6.3.1` | Clean separation between table data models and drag-and-drop pointer events. |
+| `date-fns@^4.1.0` | `react@^19.0.0` | Tree-shakeable pure functions, zero bundle bloat. |
+
+---
+
+## Integration Notes
+
+1. **TipTap v3 Markdown Pipeline:**
+   `@tiptap/markdown` in TipTap 3 uses the unified `MarkdownManager`. Import directly:
+   ```ts
+   import { Markdown } from "@tiptap/markdown";
+   // In getEditorExtensions:
+   Markdown.configure({
+     html: false, // keep clean markdown
+     transformPastedText: true,
+   })
+   ```
+2. **Offline Bundling for Fonts & Styles:**
+   KaTeX requires its font files (`.woff2`). Vite automatically assets-bundles fonts referenced from `katex/dist/katex.min.css` into `dist/assets/`, ensuring 100% offline rendering without internet access.
+3. **Go Zero-cgo Zip Streamer:**
+   Use Go's `archive/zip` with `filepath.Walk`:
+   ```go
+   func (s *WorkspaceService) CreateWorkspaceZip(destPath string) error {
+       zipFile, err := os.Create(destPath)
+       if err != nil { return err }
+       defer zipFile.Close()
+       w := zip.NewWriter(zipFile)
+       defer w.Close()
+       // Walk pages/, databases/, assets/ and write to zip
+   }
+   ```
+   This guarantees native filesystem performance, instant creation, and zero IPC buffer limit issues.
 
 ---
 
 ## Sources
 
-- **egoist/mygo Architecture & AGENTS.md** (`https://github.com/egoist/mygo`) — Verified zero-cgo purego architecture, `mygo.Bind`, `mygo.NewEvent[T]`, webview integration, and CLI packaging.
-- **modernc.org/sqlite Documentation & pkg.go.dev** (`https://pkg.go.dev/modernc.org/sqlite`) — Verified pure Go SQLite v1.59.0 compilation, FTS5 default compilation, and WAL mode connection pool best practices.
-- **TipTap Core Documentation** (`https://tiptap.dev`) — Verified headless ProseMirror wrapper, custom React NodeViews, suggestion slash menus, and JSON tree schema serialization.
-- **studio-b12/gowebdav Repository** (`https://github.com/studio-b12/gowebdav`) — Verified RFC 4918 client methods, `ReadDir`, streaming uploads, and compatibility across WebDAV providers.
-- **Tailwind CSS v4 Documentation** (`https://tailwindcss.com/docs/installation/using-vite`) — Verified `@tailwindcss/vite` configuration and instant HMR bundling.
-- **RFC 4918 (HTTP Extensions for WebDAV)** — Verified server constraints on `Depth: infinity` and locking semantics.
+- Context7 `/ueberdosis/tiptap-docs` — Verified `@tiptap/markdown`, `@tiptap/extension-mention`, `@tiptap/extension-mathematics`, `@tiptap/static-renderer`, and `generateHTML` APIs for TipTap v3.
+- Context7 `/aguingand/tiptap-markdown` — Verified deprecation notice for legacy community package in favor of official `@tiptap/markdown`.
+- Context7 `/katex/katex` — Verified KaTeX standalone offline rendering and stylesheet requirements.
+- Context7 `/mermaid-js/mermaid` — Verified `mermaid.render` client-side API, headless SVG injection, and dynamic import feasibility.
+- Project Source Codebase (`package.json`, `go.mod`, `internal/storage/*`, `src/components/editor/*`) — Ground-truth verified existing React 19, TipTap 3.32, Tailwind v4, TanStack Table, dnd-kit, and Go asset loopback server architecture.
 
 ---
-*Stack research for: Local-First Block-Based Document & Database Workspace (Notion Alternative)*  
-*Researched: 2026-10-15*
+*Stack research for: Local-First Notion Clone (my-gotion v1.1)*
+*Researched: 2026-10-17*
