@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,6 +64,22 @@ func TestWorkspaceService(t *testing.T) {
 	}
 	if updatedChild.Title != "Updated To-Do" {
 		t.Errorf("expected title 'Updated To-Do', got %s", updatedChild.Title)
+	}
+
+	// 4b. Test SavePageContent
+	testBlocks := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hello World"}]}]}`)
+	if err := svc.SavePageContent(childPage.ID, testBlocks); err != nil {
+		t.Fatalf("SavePageContent failed: %v", err)
+	}
+	pageWithContent, err := svc.GetPage(childPage.ID)
+	if err != nil {
+		t.Fatalf("GetPage failed: %v", err)
+	}
+	var expectedNorm, actualNorm bytes.Buffer
+	_ = json.Compact(&expectedNorm, testBlocks)
+	_ = json.Compact(&actualNorm, pageWithContent.Blocks)
+	if expectedNorm.String() != actualNorm.String() {
+		t.Errorf("expected blocks %s, got %s", expectedNorm.String(), actualNorm.String())
 	}
 
 	// 5. Test RebuildIndex

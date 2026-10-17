@@ -75,6 +75,10 @@ export const WorkspaceService = {
   renamePage(id: string, newTitle: string): Promise<void> {
     return call("WorkspaceService.RenamePage", id, newTitle);
   },
+  /** SavePageContent updates the blocks content of an existing page. */
+  savePageContent(id: string, blocks: unknown): Promise<void> {
+    return call("WorkspaceService.SavePageContent", id, blocks);
+  },
 } as const;
 
 // ---- Events ----

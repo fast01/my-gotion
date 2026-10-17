@@ -7,7 +7,7 @@ MyGotion 是一个基于 `egoist/mygo` 构建的纯本地、高响应度 Notion 
 ## Phases
 
 - [x] **Phase 1: 桌面骨架与方案4存储底座** - 搭建 MyGo 桌面底座、IPC 桥接、方案4独立 JSON 存储与 SQLite WAL 投影索引层、无限页面树 CRUD 与主题。 (completed 2026-10-17)
-- [ ] **Phase 2: Block 块级富文本编辑引擎** - 集成 TipTap 2 无头核心，交付核心 Block 套件、`/` 指令菜单、Block 悬浮手柄拖拽与 IME 防抖持久化。
+- [x] **Phase 2: Block 块级富文本编辑引擎** - 集成 TipTap 2 无头核心，交付核心 Block 套件、`/` 指令菜单、Block 悬浮手柄拖拽与 IME 防抖持久化。 (completed 2026-10-17)
 - [ ] **Phase 3: 工作区组织、本地资产与全文检索** - 页面树拖拽重构、`data/assets/` 附件流式协议、基于 SQLite FTS5 的 `Cmd+K` 全局秒级搜索。
 - [ ] **Phase 4: V1 简易多维表格数据库** - 多维表格 Table 视图组件、常用字段类型、基于 SQLite 的毫秒级排序与条件筛选、行记录展开独立页面。
 - [ ] **Phase 5: WebDAV 增量同步与冲突隔离** - WebDAV 服务配置自测、防抖自动增量同步、双优先级资产同步、页面级冲突副本隔离机制。
@@ -49,14 +49,14 @@ Plans:
   3. 用户悬浮任意 Block 左侧显示 6 点操作手柄（`:::`），支持拖拽调整上下顺序及呼出删除/转换菜单。
   4. 中文输入法（IME）输入流畅，无跳字、断字或未保存丢失问题，编辑内容自动防抖持久化至当前页面 JSON。
 
-**Plans**: 2 plans
+**Plans**: 2/2 plans complete
 
 Plans:
 **Wave 1**
-- [ ] 02-01: 集成 TipTap 编辑器内核与核心 Block 扩展组件（段落、标题、列表、代码高亮、Callout、行内格式）。
+- [x] 02-01: 集成 TipTap 编辑器内核与核心 Block 扩展组件（段落、标题、列表、代码高亮、Callout、行内格式）。
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 02-02: 实现 Notion 交互质感（`/` 指令弹窗、6点手柄悬浮与指针拖拽重排、IME 保护与防抖保存）。
+- [x] 02-02: 实现 Notion 交互质感（`/` 指令弹窗、6点手柄悬浮与指针拖拽重排、IME 保护与防抖保存）。
 
 ### Phase 3: 工作区组织、本地资产与全文检索
 
@@ -122,7 +122,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. 桌面骨架与方案4存储底座 | 2/2 | Complete    | 2026-10-17 |
-| 2. Block 块级富文本编辑引擎 | 0/2 | Not started | - |
+| 2. Block 块级富文本编辑引擎 | 2/2 | Complete    | 2026-10-17 |
 | 3. 工作区组织、本地资产与全文检索 | 0/2 | Not started | - |
 | 4. V1 简易多维表格数据库 | 0/2 | Not started | - |
 | 5. WebDAV 增量同步与冲突隔离 | 0/2 | Not started | - |

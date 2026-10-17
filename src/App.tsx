@@ -2,11 +2,13 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppService, WorkspaceService } from "./mygo";
 import { Sidebar } from "./components/Sidebar";
-import { Activity, FileText, Calendar, Clock } from "lucide-react";
+import { Editor } from "./components/editor/Editor";
+import { useWorkspaceMutations } from "./hooks/useWorkspace";
+import { Activity } from "lucide-react";
 
 export function App() {
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
-
+  const { renamePage } = useWorkspaceMutations();
   const { data: ping } = useQuery({
     queryKey: ["app", "ping"],
     queryFn: () => AppService.ping(),
@@ -48,35 +50,15 @@ export function App() {
               <div className="text-xs text-[var(--muted)]">Loading document...</div>
             ) : activePage ? (
               <div className="space-y-6">
-                <div className="space-y-2">
-                  <h1 className="text-3xl font-bold tracking-tight text-[var(--foreground)]">
-                    {activePage.title || "Untitled"}
-                  </h1>
-                  <div className="flex items-center gap-4 text-xs text-[var(--muted)] pt-2 border-b border-[var(--border)] pb-3">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      Created: {new Date(activePage.createdAt).toLocaleDateString()}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      Updated: {new Date(activePage.updatedAt).toLocaleTimeString()}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="py-8 text-sm text-[var(--muted)] border border-dashed border-[var(--border)] rounded-lg p-6 text-center">
-                  <FileText className="w-8 h-8 mx-auto mb-2 text-[var(--muted)] opacity-50" />
-                  <p className="font-medium text-[var(--foreground)]">Document Loaded</p>
-                  <p className="text-xs mt-1">
-                    Persisted atomically at <code className="bg-black/5 dark:bg-white/5 px-1 py-0.5 rounded">data/pages/{activePage.id}.json</code>
-                  </p>
-                  <p className="text-xs mt-1">
-                    Indexed in SQLite <code className="bg-black/5 dark:bg-white/5 px-1 py-0.5 rounded">data/cache.db</code>
-                  </p>
-                  <p className="text-xs mt-4 text-[var(--accent)] font-medium">
-                    Ready for Phase 2: TipTap Block Editor Integration
-                  </p>
-                </div>
+                <Editor
+                  key={activePage.id}
+                  pageId={activePage.id}
+                  title={activePage.title}
+                  initialContent={activePage.blocks}
+                  onTitleChange={(newTitle) => {
+                    renamePage.mutate({ id: activePage.id, title: newTitle });
+                  }}
+                />
               </div>
             ) : (
               <div className="text-xs text-[var(--muted)]">Page not found</div>

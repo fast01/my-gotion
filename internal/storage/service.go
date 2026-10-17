@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -112,6 +113,24 @@ func (s *WorkspaceService) RenamePage(id, newTitle string) error {
 	}
 
 	_ = TreeUpdated.Broadcast(true)
+	_ = PageUpdated.Broadcast(id)
+	return nil
+}
+
+// SavePageContent updates the blocks content of an existing page.
+func (s *WorkspaceService) SavePageContent(id string, blocks json.RawMessage) error {
+	doc, err := s.store.LoadPage(id)
+	if err != nil {
+		return fmt.Errorf("failed to load page for content update: %w", err)
+	}
+
+	doc.Blocks = blocks
+	doc.UpdatedAt = time.Now().UnixMilli()
+
+	if err := s.store.SavePage(doc); err != nil {
+		return fmt.Errorf("failed to save page content: %w", err)
+	}
+
 	_ = PageUpdated.Broadcast(id)
 	return nil
 }

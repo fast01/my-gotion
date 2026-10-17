@@ -16,16 +16,16 @@
 
 ### Document & Block Editor
 
-- [ ] **EDIT-01**: User can create and format standard blocks: Paragraph, Heading 1, Heading 2, Heading 3, and Divider.
-- [ ] **EDIT-02**: User can create interactive Todo items with checkboxes that toggle completion state and persist to document JSON.
-- [ ] **EDIT-03**: User can create Bulleted and Numbered lists with automatic indentation and list continuation on Enter.
-- [ ] **EDIT-04**: User can insert Code blocks with syntax highlighting and a quick-copy button.
-- [ ] **EDIT-05**: User can insert Blockquote and Callout blocks with customizable icon/color highlights.
-- [ ] **EDIT-06**: User can apply inline text formatting: Bold, Italic, Strikethrough, Inline Code, Link, and Text Highlight.
-- [ ] **EDIT-07**: User can type `/` to open a fuzzy-searchable Slash Command menu to insert any block type using keyboard or mouse.
-- [ ] **EDIT-08**: User can hover over any block to reveal a 6-dot drag handle (`:::`) to drag-and-drop reorder blocks.
+- [x] **EDIT-01**: User can create and format standard blocks: Paragraph, Heading 1, Heading 2, Heading 3, and Divider.
+- [x] **EDIT-02**: User can create interactive Todo items with checkboxes that toggle completion state and persist to document JSON.
+- [x] **EDIT-03**: User can create Bulleted and Numbered lists with automatic indentation and list continuation on Enter.
+- [x] **EDIT-04**: User can insert Code blocks with syntax highlighting and a quick-copy button.
+- [x] **EDIT-05**: User can insert Blockquote and Callout blocks with customizable icon/color highlights.
+- [x] **EDIT-06**: User can apply inline text formatting: Bold, Italic, Strikethrough, Inline Code, Link, and Text Highlight.
+- [x] **EDIT-07**: User can type `/` to open a fuzzy-searchable Slash Command menu to insert any block type using keyboard or mouse.
+- [x] **EDIT-08**: User can hover over any block to reveal a 6-dot drag handle (`:::`) to drag-and-drop reorder blocks.
 - [ ] **EDIT-09**: User can insert local images into documents, which are automatically copied into the local `data/assets/` directory and referenced via asset IDs.
-- [ ] **EDIT-10**: Editor preserves keystrokes during CJK IME composition without prematurely committing or jumping the caret.
+- [x] **EDIT-10**: Editor preserves keystrokes during CJK IME composition without prematurely committing or jumping the caret.
 
 ### Workspace & Search
 
@@ -95,16 +95,16 @@ Which phases cover which requirements. Populated during roadmap creation.
 | CORE-02 | Phase 1 | Complete |
 | CORE-03 | Phase 1 | Complete |
 | CORE-04 | Phase 1 | Complete |
-| EDIT-01 | Phase 2 | Pending |
-| EDIT-02 | Phase 2 | Pending |
-| EDIT-03 | Phase 2 | Pending |
-| EDIT-04 | Phase 2 | Pending |
-| EDIT-05 | Phase 2 | Pending |
-| EDIT-06 | Phase 2 | Pending |
-| EDIT-07 | Phase 2 | Pending |
-| EDIT-08 | Phase 2 | Pending |
+| EDIT-01 | Phase 2 | Complete |
+| EDIT-02 | Phase 2 | Complete |
+| EDIT-03 | Phase 2 | Complete |
+| EDIT-04 | Phase 2 | Complete |
+| EDIT-05 | Phase 2 | Complete |
+| EDIT-06 | Phase 2 | Complete |
+| EDIT-07 | Phase 2 | Complete |
+| EDIT-08 | Phase 2 | Complete |
 | EDIT-09 | Phase 3 | Pending |
-| EDIT-10 | Phase 2 | Pending |
+| EDIT-10 | Phase 2 | Complete |
 | WORK-01 | Phase 1 | Complete |
 | WORK-02 | Phase 1 | Complete |
 | WORK-03 | Phase 3 | Pending |
