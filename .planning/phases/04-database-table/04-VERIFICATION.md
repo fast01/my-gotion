@@ -17,9 +17,8 @@ covered_files:
   - src/components/Sidebar.tsx
   - src/components/database/DatabaseView.tsx
   - src/components/database/PropertyCell.tsx
-  - src/components/database/RowDetailPage.tsx
   - src/mygo.ts
-covered_digest: "v3:sha256:c6429262808fc6b8ff526e044849bedcc8a314462ad8c68d9a7a3bf97feb252f"
+covered_digest: "v3:sha256:f4328ac6142bc6b294063bf41a5dda28cf55ca1a1236be32f471ac6e5e2f6c24"
 behavior_unverified: 0
 ---
 

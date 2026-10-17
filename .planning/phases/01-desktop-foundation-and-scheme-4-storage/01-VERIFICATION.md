@@ -28,7 +28,7 @@ covered_files:
   - src/mygo.ts
   - tsconfig.json
   - vite.config.ts
-covered_digest: "v3:sha256:6848c7f46cb3d347e5f18e3c7c35e1945dabfc857812c41e6c08b90e3d0874ff"
+covered_digest: "v3:sha256:a30871203ffdd74a323d34be571acc3e3f1443a3fe7e31dc211b52d5a220a675"
 behavior_unverified: 0
 ---
 

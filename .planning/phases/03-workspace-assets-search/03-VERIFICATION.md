@@ -23,7 +23,7 @@ covered_files:
   - src/components/editor/extensions.ts
   - src/components/search/QuickSearchModal.tsx
   - src/hooks/useWorkspace.ts
-covered_digest: "v3:sha256:bbf4f4622a04fc0d6dcd8f717727bf2ebc921898aa86454c037171e76d91b9bc"
+covered_digest: "v3:sha256:63f82576a42fe17ead22e20cc9e0f10f237aa1409a23e5b50fcebc121b39784c"
 behavior_unverified: 0
 ---
 
