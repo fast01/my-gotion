@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor, Range } from "@tiptap/core";
 import { WorkspaceService } from "../../mygo";
+import { log } from "../../lib/logger";
 import { pickAndInsertMedia, type MediaKind } from "./MediaNode";
 import { insertColumns } from "./ColumnsNode";
 import { insertMath } from "./MathNode";
@@ -83,7 +84,7 @@ const insertSyncedBlock = async (editor: Editor, range: Range) => {
       .insertContentAt(target, { type: "syncedBlock", attrs: { syncId: doc.id } })
       .run();
   } catch (err) {
-    console.error("Failed to create synced block:", err);
+    log.error("editor", "Failed to create synced block", err);
   }
 };
 
@@ -238,7 +239,7 @@ export const SLASH_COMMANDS: CommandItem[] = [
             const url = await WorkspaceService.uploadAsset(file.name, base64);
             editor.chain().focus().deleteRange(range).setImage({ src: url }).run();
           } catch (err) {
-            console.error("Failed to upload image:", err);
+            log.error("editor", "Failed to upload image", err);
           }
         };
         reader.readAsDataURL(file);

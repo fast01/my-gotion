@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
 import { WorkspaceService } from "../mygo";
 import { CURRENT_SCHEMA_VERSION, restoreUnknown } from "../components/editor/schemaGuard";
+import { log } from "../lib/logger";
 
 export type SaveStatus = "saved" | "saving" | "unsaved";
 
@@ -23,7 +24,7 @@ export function useAutoSave(pageId: string | null, editor: Editor | null) {
       isDirtyRef.current = false;
       setSaveStatus("saved");
     } catch (err) {
-      console.error("Auto-save failed:", err);
+      log.error("autosave", "Auto-save failed", err, { pageId });
       setSaveStatus("unsaved");
     }
   }, []);

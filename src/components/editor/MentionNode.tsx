@@ -6,6 +6,7 @@ import Mention, { type MentionNodeAttrs, type MentionOptions } from "@tiptap/ext
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionOptions, type SuggestionProps } from "@tiptap/suggestion";
 import { CalendarDays, FileText, Search } from "lucide-react";
 import { WorkspaceService, type PageNode } from "../../mygo";
+import { log } from "../../lib/logger";
 
 export type MentionKind = "page" | "date" | "pick";
 
@@ -83,7 +84,7 @@ async function fetchMentionItems(rawQuery: string): Promise<MentionItem[]> {
         .map((result) => ({ kind: "page", id: result.id, label: result.title || "Untitled" }));
     }
   } catch (err) {
-    console.error("Failed to load pages for mention:", err);
+    log.error("editor", "Failed to load pages for mention", err);
   }
 
   const dates: MentionItem[] = [

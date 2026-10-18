@@ -2,6 +2,7 @@ import { Extension, type Editor, type Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps, type SuggestionKeyDownProps } from "@tiptap/suggestion";
 import { WorkspaceService, type PageNode } from "../../mygo";
+import { log } from "../../lib/logger";
 
 export interface PageLinkItem {
   id: string;
@@ -96,7 +97,7 @@ export function createPageLinkSuggestionExtension(handlers: PageLinkSuggestionHa
             try {
               return await fetchPageLinkItems(query);
             } catch (err) {
-              console.error("Failed to load pages for link suggestion:", err);
+              log.error("editor", "Failed to load pages for link suggestion", err);
               return [];
             }
           },

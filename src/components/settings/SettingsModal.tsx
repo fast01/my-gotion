@@ -2,7 +2,9 @@ import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AppService,
+  LogService,
   WorkspaceService,
+  type LogInfo,
   type SyncConfig,
   type SystemInfo,
   type TaskProgress,
@@ -16,6 +18,7 @@ import {
   Check,
   Cloud,
   Database,
+  FileText,
   Info,
   Laptop,
   Layers,
@@ -45,7 +48,7 @@ interface SettingsModalProps {
   onWorkspaceSwitched?: () => void;
 }
 
-type SectionId = "appearance" | "editor" | "sync" | "workspaces" | "data" | "about";
+type SectionId = "appearance" | "editor" | "sync" | "workspaces" | "data" | "logs" | "about";
 
 const SECTIONS: {
   id: SectionId;
@@ -82,6 +85,12 @@ const SECTIONS: {
     label: "Data",
     blurb: "Maintenance for the local index, trash and background tasks.",
     icon: Database,
+  },
+  {
+    id: "logs",
+    label: "Logs",
+    blurb: "Inspect the log file and raise the level while debugging.",
+    icon: FileText,
   },
   {
     id: "about",
@@ -243,6 +252,15 @@ export function SettingsModal({ open, onClose, onWorkspaceSwitched }: SettingsMo
     enabled: open && section === "about",
   });
 
+  const {
+    data: logInfo,
+    isLoading: logInfoLoading,
+  } = useQuery<LogInfo>({
+    queryKey: ["logInfo"],
+    queryFn: () => LogService.info(),
+    enabled: open && section === "logs",
+  });
+
   const saveSync = useMutation({
     mutationFn: (cfg: SyncConfig) => WorkspaceService.saveSyncConfig(cfg),
     onSuccess: () => {
@@ -253,6 +271,24 @@ export function SettingsModal({ open, onClose, onWorkspaceSwitched }: SettingsMo
     onError: (err) =>
       toast.show("Could not save sync settings", { tone: "error", detail: errorText(err) }),
   });
+
+  const setLogLevel = useMutation({
+    mutationFn: (level: string) => LogService.setLevel(level),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["logInfo"] });
+      toast.show("Log level updated", { tone: "success" });
+    },
+    onError: (err) =>
+      toast.show("Could not change the log level", { tone: "error", detail: errorText(err) }),
+  });
+
+  const openLogs = async () => {
+    try {
+      await LogService.openFolder();
+    } catch (err) {
+      toast.show("Could not open the log folder", { tone: "error", detail: errorText(err) });
+    }
+  };
 
   const switchTo = useMutation({
     mutationFn: async (workspace: WorkspaceInfo) => {
@@ -1027,6 +1063,59 @@ export function SettingsModal({ open, onClose, onWorkspaceSwitched }: SettingsMo
               </div>
             )}
 
+            {section === "logs" && (
+              <div className="space-y-3 text-[13px]">
+                {logInfoLoading ? (
+                  <div className="py-10 text-center text-[12px] text-[var(--muted)]">Loading…</div>
+                ) : (
+                  <>
+                    <Field label="Level">
+                      <select
+                        value={logInfo?.level ?? "info"}
+                        onChange={(event) => setLogLevel.mutate(event.target.value)}
+                        disabled={setLogLevel.isPending}
+                        className={DIALOG_INPUT_CLASS}
+                      >
+                        {(logInfo?.levels ?? ["debug", "info", "warn", "error"]).map((level) => (
+                          <option key={level} value={level}>
+                            {level}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <p className="text-[11px] leading-relaxed text-[var(--muted)]">
+                      Debug records every sync file and HTTP request. Use it while reproducing an
+                      issue, then switch back to info.
+                    </p>
+
+                    <Field label="Log file">
+                      <input
+                        readOnly
+                        value={logInfo?.path ?? ""}
+                        placeholder="file logging is disabled"
+                        className={MONO_INPUT_CLASS}
+                        onFocus={(event) => event.currentTarget.select()}
+                      />
+                    </Field>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={openLogs}
+                        disabled={!logInfo?.dir}
+                        className={SECONDARY_BUTTON_CLASS}
+                      >
+                        Open folder
+                      </button>
+                    </div>
+
+                    <p className="text-[11px] leading-relaxed text-[var(--muted)]">
+                      {logInfo?.format === "json" ? "JSON" : "Text"} format · rotates at 10 MiB with
+                      five backups · lives outside the synced workspace.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
             {section === "about" && (
               <div className="space-y-4">
                 <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">

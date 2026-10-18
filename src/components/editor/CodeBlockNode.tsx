@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { NodeViewWrapper, NodeViewContent, type NodeViewProps } from "@tiptap/react";
 import { Copy, Check } from "lucide-react";
+import { log } from "../../lib/logger";
 
 const POPULAR_LANGUAGES = [
   { label: "Plain Text", value: "text" },
@@ -27,7 +28,7 @@ export function CodeBlockNode({ node, updateAttributes }: NodeViewProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error("Failed to copy code to clipboard:", err);
+      log.error("editor", "Failed to copy code to clipboard", err);
     }
   };
 

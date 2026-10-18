@@ -3,6 +3,7 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import type { Editor, Range } from "@tiptap/core";
 import { FileText, Music, Video } from "lucide-react";
 import { WorkspaceService } from "../../mygo";
+import { log } from "../../lib/logger";
 
 export type MediaKind = "pdf" | "video" | "audio";
 
@@ -31,7 +32,7 @@ export function pickAndInsertMedia(editor: Editor, range: Range, kind: MediaKind
           .insertContent({ type: kind, attrs: { src: url, name: file.name } })
           .run();
       } catch (err) {
-        console.error(`Failed to upload ${kind}:`, err);
+        log.error("editor", "Failed to upload media", err, { kind });
       }
     };
     reader.readAsDataURL(file);

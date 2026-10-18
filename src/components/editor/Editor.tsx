@@ -6,6 +6,7 @@ import { getEditorExtensions, ensureHeadingIds } from "./extensions";
 import { createSlashSuggestionExtension, SuggestionState } from "./suggestion";
 import { SlashCommandMenu, CommandItem, setInsertDialogListener, type InsertDialogRequest } from "./SlashCommandMenu";
 import { BlockHandle } from "./BlockHandle";
+import { log } from "../../lib/logger";
 import { BubbleToolbar } from "./BubbleToolbar";
 import { TableControls } from "./TableControls";
 import { PageLinkMenu } from "./PageLinkMenu";
@@ -157,7 +158,7 @@ export function Editor({
                 const url = await WorkspaceService.uploadAsset(file.name || "pasted.png", base64);
                 view.dispatch(view.state.tr.replaceSelectionWith(imageNode.create({ src: url })));
               } catch (err) {
-                console.error("Failed to upload pasted image:", err);
+                log.error("editor", "Failed to upload pasted image", err);
               }
             };
             reader.readAsDataURL(file);
@@ -182,7 +183,7 @@ export function Editor({
                 const node = imageNode.create({ src: url });
                 view.dispatch(view.state.tr.insert(coordinates.pos, node));
               } catch (err) {
-                console.error("Failed to upload dropped image:", err);
+                log.error("editor", "Failed to upload dropped image", err);
               }
             };
             reader.readAsDataURL(file);

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Command } from "cmdk";
 import { Search, FileText, Loader2, Table2, Rows3 } from "lucide-react";
 import { WorkspaceService, type SearchResult } from "../../mygo";
+import { log } from "../../lib/logger";
 
 interface QuickSearchModalProps {
   open: boolean;
@@ -52,7 +53,7 @@ export function QuickSearchModal({ open, onOpenChange, onSelectResult }: QuickSe
         const hits = await WorkspaceService.searchPages(query.trim());
         setResults(hits || []);
       } catch (err) {
-        console.error("Search failed:", err);
+        log.error("search", "Search failed", err);
       } finally {
         setIsLoading(false);
       }
