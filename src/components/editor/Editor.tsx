@@ -400,7 +400,7 @@ export function Editor({
             placeholder="Untitled"
             rows={1}
             spellCheck={false}
-            className="w-full resize-none overflow-hidden border-none bg-transparent text-[32px] font-bold leading-[1.2] tracking-[-0.025em] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-faint)]"
+            className="w-full resize-none overflow-hidden border-none bg-transparent text-[32px] font-semibold leading-[1.2] tracking-[-0.022em] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-faint)]"
           />
         </div>
 

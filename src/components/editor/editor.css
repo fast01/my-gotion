@@ -1,10 +1,12 @@
-/* Notion-grade block editor typography — tuned for 15px/1.65 body copy. */
+/* Notion-grade block editor typography — Inter 16/1.7 body, tight headings. */
 
 .ProseMirror {
   outline: none;
   min-height: 260px;
-  font-size: var(--editor-font-size, 15.5px);
+  font-size: var(--editor-font-size, var(--text-body));
   line-height: 1.7;
+  letter-spacing: -0.003em;
+  font-optical-sizing: auto;
   color: var(--foreground);
   caret-color: var(--accent);
   word-break: break-word;
@@ -20,28 +22,28 @@
 
 /* Headings */
 .ProseMirror h1 {
-  font-size: 1.75rem;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  margin-top: 1.8rem;
-  margin-bottom: 0.35rem;
+  font-size: var(--text-display);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  margin-top: 1.75rem;
+  margin-bottom: 0.4rem;
 }
 
 .ProseMirror h2 {
-  font-size: 1.375rem;
+  font-size: var(--text-heading);
   font-weight: 650;
   line-height: 1.3;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.018em;
   margin-top: 1.5rem;
   margin-bottom: 0.3rem;
 }
 
 .ProseMirror h3 {
-  font-size: 1.125rem;
+  font-size: var(--text-subhead);
   font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
   margin-top: 1.2rem;
   margin-bottom: 0.25rem;
 }
@@ -179,7 +181,7 @@
   border-radius: 3px;
   background-color: rgba(135, 131, 120, 0.16);
   color: #c4553d;
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.875em;
 }
 
@@ -467,7 +469,7 @@
 }
 
 .unknown-block-type {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
   color: var(--foreground);
@@ -838,7 +840,7 @@
   border-radius: var(--radius-sm);
   background-color: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
 }
 
@@ -938,7 +940,7 @@
   border: none;
   background: transparent;
   color: var(--foreground);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.5;
   resize: vertical;
@@ -974,7 +976,7 @@
   padding: 0.5rem 0.6rem;
   border-radius: var(--radius-sm);
   background-color: var(--background);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
   color: var(--foreground-soft);

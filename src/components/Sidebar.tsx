@@ -372,7 +372,7 @@ export function Sidebar({
                   setWorkspaceMenuOpen(false);
                   setBackupOpen(true);
                 }}
-                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[12px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[13px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
               >
                 <HardDriveDownload className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
                 <span>Back up workspace…</span>
@@ -384,7 +384,7 @@ export function Sidebar({
                   setWorkspaceMenuOpen(false);
                   setRestoreOpen(true);
                 }}
-                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[12px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[13px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
               >
                 <ArchiveRestore className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
                 <span>Restore from backup…</span>
@@ -402,13 +402,13 @@ export function Sidebar({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter pages…"
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-[var(--muted-faint)]"
+            className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--muted-faint)]"
           />
           {filter && (
             <button
               type="button"
               onClick={() => setFilter("")}
-              className="text-[10.5px] text-[var(--muted)] hover:text-[var(--foreground)]"
+              className="text-[11px] text-[var(--muted)] hover:text-[var(--foreground)]"
             >
               Clear
             </button>
@@ -432,7 +432,7 @@ export function Sidebar({
             visibleStarred.map((page) => (
               <div
                 key={page.id}
-                className="group flex w-full items-center gap-1 rounded-[var(--radius-sm)] text-[12.5px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                className="group flex w-full items-center gap-1 rounded-[var(--radius-sm)] text-[13px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
               >
                 <button
                   type="button"
@@ -499,7 +499,7 @@ export function Sidebar({
             visibleTemplates.map((template) => (
               <div
                 key={template.id}
-                className="group flex w-full items-center gap-1 rounded-[var(--radius-sm)] text-[12.5px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                className="group flex w-full items-center gap-1 rounded-[var(--radius-sm)] text-[13px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
               >
                 <button
                   type="button"
@@ -535,7 +535,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}
-            className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[12px] text-[var(--accent)] transition-colors hover:bg-[var(--sidebar-hover)]"
+            className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[13px] text-[var(--accent)] transition-colors hover:bg-[var(--sidebar-hover)]"
           >
             <FilePlus className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">New from template…</span>
@@ -604,7 +604,7 @@ export function Sidebar({
                 <div
                   key={db.id}
                   onClick={() => !renaming && onSelectDatabase?.(db.id)}
-                  className={`group relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[12.5px] transition-colors ${
+                  className={`group relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[13px] transition-colors ${
                     selectedDatabaseId === db.id
                       ? "bg-[var(--sidebar-active)] font-medium text-[var(--foreground)]"
                       : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
@@ -635,7 +635,7 @@ export function Sidebar({
                         }
                         if (e.key === "Escape") setRenamingDb(null);
                       }}
-                      className="min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--background)] px-1 py-0 text-[12.5px] outline-none"
+                      className="min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--background)] px-1 py-0 text-[13px] outline-none"
                     />
                   ) : confirming ? (
                     <div className="flex min-w-0 flex-1 items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -709,7 +709,7 @@ export function Sidebar({
             trash.map((node) => (
               <div
                 key={node.id}
-                className="group relative flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-[12.5px] text-[var(--foreground-soft)]"
+                className="group relative flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-[13px] text-[var(--foreground-soft)]"
               >
                 {node.icon ? (
                   <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">{node.icon}</span>
@@ -798,7 +798,7 @@ export function Sidebar({
                     parentId: selectedPageId ?? "",
                   })
                 }
-                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2 text-left text-[12.5px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:opacity-50"
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2 text-left text-[13px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:opacity-50"
               >
                 {template.icon ? (
                   <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">
@@ -843,12 +843,12 @@ function Section({
         <button
           type="button"
           onClick={onToggle}
-          className="flex flex-1 items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
+          className="flex flex-1 items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
         >
           {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
           <span>{label}</span>
           {count > 0 && (
-            <span className="ml-0.5 text-[10px] font-normal tabular-nums text-[var(--muted-faint)]">
+            <span className="ml-0.5 text-[10.5px] font-normal tabular-nums text-[var(--muted-faint)]">
               {count}
             </span>
           )}
@@ -1002,7 +1002,7 @@ function PageTreeItem({
         onDragLeave={() => setDropPos(null)}
         onDrop={handleDrop}
         onClick={() => !isEditing && onSelect(node.id)}
-        className={`group relative flex items-center gap-1 rounded-[var(--radius-sm)] py-[5px] pr-1 text-[12.5px] transition-colors ${dropRing} ${
+        className={`group relative flex items-center gap-1 rounded-[var(--radius-sm)] py-[5px] pr-1 text-[13px] transition-colors ${dropRing} ${
           isSelected
             ? "bg-[var(--sidebar-active)] font-medium text-[var(--foreground)]"
             : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
@@ -1049,7 +1049,7 @@ function PageTreeItem({
                 setIsEditing(false);
               }
             }}
-            className="min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--background)] px-1 py-0 text-[12.5px] outline-none"
+            className="min-w-0 flex-1 rounded border border-[var(--accent)] bg-[var(--background)] px-1 py-0 text-[13px] outline-none"
           />
         ) : (
           <span className="min-w-0 flex-1 truncate">{node.title || "Untitled"}</span>

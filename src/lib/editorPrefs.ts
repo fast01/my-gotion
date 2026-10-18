@@ -6,9 +6,9 @@ const FONT_SIZE_KEY = "mygotion_editor_font_size";
 const SPELLCHECK_KEY = "mygotion_editor_spellcheck";
 
 const FONT_SIZE_PX: Record<EditorFontSize, string> = {
-  small: "14px",
-  default: "15.5px",
-  large: "17px",
+  small: "15px",
+  default: "16px",
+  large: "18px",
 };
 
 export interface EditorPrefs {

@@ -267,7 +267,7 @@ export function App() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-[var(--header-height)] shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--background)] px-4">
-          <nav className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--muted)]">
+          <nav className="flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--muted)]">
             <span className="shrink-0">Workspace</span>
             {breadcrumb && (
               <>

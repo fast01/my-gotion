@@ -58,7 +58,7 @@ export function DialogShell({
             <div className="min-w-0">
               <div className="truncate text-[13px] font-semibold text-[var(--foreground)]">{title}</div>
               {subtitle && (
-                <div className="truncate text-[11px] leading-tight text-[var(--muted)]">{subtitle}</div>
+                <div className="truncate text-[12px] leading-tight text-[var(--muted)]">{subtitle}</div>
               )}
             </div>
           </div>
@@ -90,9 +90,9 @@ export function Field({
 }) {
   return (
     <label className="block space-y-1">
-      <span className="block text-[11px] font-medium text-[var(--muted)]">{label}</span>
+      <span className="block text-[12px] font-medium text-[var(--muted)]">{label}</span>
       {children}
-      {hint && <span className="block text-[10.5px] leading-relaxed text-[var(--muted-faint)]">{hint}</span>}
+      {hint && <span className="block text-[11px] leading-relaxed text-[var(--muted-faint)]">{hint}</span>}
     </label>
   );
 }
@@ -118,15 +118,15 @@ export function ResultPath({ label, path }: { label: string; path: string }) {
 
   return (
     <div className="space-y-1">
-      <span className="block text-[11px] font-medium text-[var(--muted)]">{label}</span>
+      <span className="block text-[12px] font-medium text-[var(--muted)]">{label}</span>
       <div className="flex items-start gap-1.5">
-        <code className="min-w-0 flex-1 select-text break-all rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 font-mono text-[11px] leading-relaxed text-[var(--foreground-soft)]">
+        <code className="min-w-0 flex-1 select-text break-all rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 font-mono text-[12px] leading-relaxed text-[var(--foreground-soft)]">
           {path}
         </code>
         <button
           type="button"
           onClick={copy}
-          className="flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] px-2 py-1.5 text-[11px] font-medium text-[var(--foreground-soft)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+          className="flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] px-2 py-1.5 text-[12px] font-medium text-[var(--foreground-soft)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
           title="Copy path"
         >
           {copied ? <Check className="h-3 w-3 text-[var(--success)]" /> : <Copy className="h-3 w-3" />}
@@ -141,10 +141,10 @@ export const INPUT_CLASS =
   "w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 font-mono text-[12px] outline-none transition-colors placeholder:text-[var(--muted-faint)] focus:border-[var(--accent)]";
 
 export const PRIMARY_BUTTON_CLASS =
-  "rounded-[var(--radius-sm)] bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--accent-contrast)] transition-opacity hover:opacity-90 disabled:opacity-60";
+  "rounded-[var(--radius-sm)] bg-[var(--accent)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent-contrast)] transition-opacity hover:opacity-90 disabled:opacity-60";
 
 export const SECONDARY_BUTTON_CLASS =
-  "rounded-[var(--radius-sm)] border border-[var(--border)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--foreground-soft)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)] disabled:opacity-40";
+  "rounded-[var(--radius-sm)] border border-[var(--border)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--foreground-soft)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)] disabled:opacity-40";
 
 export const GHOST_BUTTON_CLASS =
-  "rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[11.5px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:opacity-40";
+  "rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[12px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:opacity-40";
