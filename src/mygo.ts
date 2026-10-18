@@ -87,6 +87,8 @@ export interface PageDoc {
   blocks?: unknown;
   schemaVersion?: number;
   trashedAt?: number;
+  starred?: boolean;
+  isTemplate?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -99,8 +101,18 @@ export interface PageNode {
   sortOrder: number;
   children: (PageNode | null)[];
   trashedAt?: number;
+  starred: boolean;
+  isTemplate?: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface RecentPage {
+  id: string;
+  title: string;
+  icon?: string;
+  databaseId?: string;
+  accessedAt: number;
 }
 
 export interface SearchResult {
@@ -175,6 +187,21 @@ export interface ViewSort {
 
 export type ViewType = string;
 
+/** WorkspaceInfo describes one registered workspace. */
+export interface WorkspaceInfo {
+  id: string;
+  /** Name is the display name shown in the workspace switcher. */
+  name: string;
+  /**
+   * Path is the absolute workspace root that holds pages/, databases/,
+   * assets/ and its own cache.db and sync configuration.
+   */
+  path: string;
+  /** Active marks the workspace the service currently serves. */
+  active: boolean;
+  createdAt: number;
+}
+
 // ---- Services ----
 
 /** AppService handles application-level metadata and health checks. */
@@ -193,7 +220,10 @@ export const WorkspaceService = {
   cancelTask(id: string): Promise<void> {
     return call("WorkspaceService.CancelTask", id);
   },
-  /** Close closes the underlying resources. */
+  /**
+   * Close closes the underlying resources. It is safe to call more than once and
+   * waits for a switch or restore that is already running.
+   */
   close(): Promise<void> {
     return call("WorkspaceService.Close");
   },
@@ -204,6 +234,15 @@ export const WorkspaceService = {
   /** CreateDatabaseRow creates a new row record and its associated page document. */
   createDatabaseRow(databaseID: string, title: string, properties: unknown): Promise<DatabaseRow> {
     return call("WorkspaceService.CreateDatabaseRow", databaseID, title, properties);
+  },
+  /**
+   * CreateFromTemplate instantiates a template under parentID (or at the top
+   * level when parentID is empty). Every page and database record gets a fresh
+   * ID; page links inside the template are remapped and links leaving it become
+   * plain text.
+   */
+  createFromTemplate(templateID: string, parentID: string): Promise<PageDoc> {
+    return call("WorkspaceService.CreateFromTemplate", templateID, parentID);
   },
   /** CreatePage creates a new page both on disk and in the projection index. */
   createPage(parentID: string, title: string): Promise<PageDoc> {
@@ -223,6 +262,13 @@ export const WorkspaceService = {
    */
   createView(databaseID: string, view: DatabaseView): Promise<DatabaseView> {
     return call("WorkspaceService.CreateView", databaseID, view);
+  },
+  /**
+   * CreateWorkspace creates an isolated workspace directory under the user data
+   * directory and registers it. It does not switch to it.
+   */
+  createWorkspace(name: string): Promise<WorkspaceInfo> {
+    return call("WorkspaceService.CreateWorkspace", name);
   },
   /** DeleteDatabase deletes a database, all its rows, and the row pages. */
   deleteDatabase(id: string): Promise<void> {
@@ -318,9 +364,24 @@ export const WorkspaceService = {
   listDatabases(): Promise<DatabaseDoc[]> {
     return call("WorkspaceService.ListDatabases");
   },
+  /**
+   * ListRecentPages returns the most recently opened pages, newest first. A
+   * limit of zero or less, or above 50, means 50.
+   */
+  listRecentPages(limit: number): Promise<RecentPage[]> {
+    return call("WorkspaceService.ListRecentPages", limit);
+  },
   /** ListRecentTasks returns the most recent tasks, newest first. */
   listRecentTasks(): Promise<TaskProgress[]> {
     return call("WorkspaceService.ListRecentTasks");
+  },
+  /** ListStarredPages returns the pinned pages, most recently edited first. */
+  listStarredPages(): Promise<PageNode[]> {
+    return call("WorkspaceService.ListStarredPages");
+  },
+  /** ListTemplates returns the roots of the saved templates, newest first. */
+  listTemplates(): Promise<PageNode[]> {
+    return call("WorkspaceService.ListTemplates");
   },
   /**
    * ListTrash returns the roots of the trash, most recently deleted first. The
@@ -335,6 +396,13 @@ export const WorkspaceService = {
    */
   listViews(databaseID: string): Promise<DatabaseView[]> {
     return call("WorkspaceService.ListViews", databaseID);
+  },
+  /**
+   * ListWorkspaces returns every registered workspace with the active one
+   * marked.
+   */
+  listWorkspaces(): Promise<WorkspaceInfo[]> {
+    return call("WorkspaceService.ListWorkspaces");
   },
   /** MovePage updates parentId and sortOrder of a page atomically. */
   movePage(id: string, newParentID: string, newSortOrder: number): Promise<void> {
@@ -351,6 +419,13 @@ export const WorkspaceService = {
   rebuildIndex(): Promise<void> {
     return call("WorkspaceService.RebuildIndex");
   },
+  /**
+   * RecordPageAccess remembers that the user opened a page. The history is local
+   * to this device and its cache: it never writes the page file or sync state.
+   */
+  recordPageAccess(pageID: string): Promise<void> {
+    return call("WorkspaceService.RecordPageAccess", pageID);
+  },
   /** RenameDatabase updates the title of an existing database. */
   renameDatabase(id: string, title: string): Promise<void> {
     return call("WorkspaceService.RenameDatabase", id, title);
@@ -358,6 +433,10 @@ export const WorkspaceService = {
   /** RenamePage updates the title of an existing page. */
   renamePage(id: string, newTitle: string): Promise<void> {
     return call("WorkspaceService.RenamePage", id, newTitle);
+  },
+  /** RenameWorkspace changes the display name of a registered workspace. */
+  renameWorkspace(id: string, name: string): Promise<WorkspaceInfo> {
+    return call("WorkspaceService.RenameWorkspace", id, name);
   },
   /**
    * RestoreBackup restores a backup synchronously. The UI uses StartRestore so
@@ -373,6 +452,15 @@ export const WorkspaceService = {
    */
   restorePage(id: string): Promise<void> {
     return call("WorkspaceService.RestorePage", id);
+  },
+  /**
+   * SaveAsTemplate deep-copies a page and its live subpages into a template. The
+   * copy gets fresh page IDs: internal page links are remapped to them and links
+   * pointing outside the copied subtree become plain text. Synced block
+   * references keep their syncId, so every instance shares the same content.
+   */
+  saveAsTemplate(pageID: string): Promise<PageDoc> {
+    return call("WorkspaceService.SaveAsTemplate", pageID);
   },
   /**
    * SavePageContent updates the blocks content of an existing page together
@@ -406,6 +494,14 @@ export const WorkspaceService = {
     return call("WorkspaceService.SetDefaultView", databaseID, viewID);
   },
   /**
+   * SetPageStarred pins or unpins a page. The flag lives in the page file, so it
+   * syncs with the document; the sidebar's favorites section reads the
+   * projection.
+   */
+  setPageStarred(id: string, starred: boolean): Promise<PageDoc | null> {
+    return call("WorkspaceService.SetPageStarred", id, starred);
+  },
+  /**
    * StartBackup writes a whole-workspace backup in the background. The
    * destination directory must be outside the synced data root.
    */
@@ -426,6 +522,15 @@ export const WorkspaceService = {
    */
   startRestore(zipPath: string): Promise<string> {
     return call("WorkspaceService.StartRestore", zipPath);
+  },
+  /**
+   * SwitchWorkspace tears the current workspace down and opens another one. The
+   * order is fixed: stop sync, close the cache and asset server, swap the stores,
+   * reconcile the index, start sync. If any step fails the previous workspace is
+   * reopened from its files and the error is returned.
+   */
+  switchWorkspace(id: string): Promise<void> {
+    return call("WorkspaceService.SwitchWorkspace", id);
   },
   /** TestSyncConnection checks WebDAV credentials and returns latency in milliseconds. */
   testSyncConnection(cfg: SyncConfig): Promise<number> {
@@ -496,4 +601,9 @@ export const events = {
    * changed on both sides; it carries the name of the conflict file.
    */
   syncConflict: event<string>("sync_conflict"),
+  /**
+   * WorkspaceSwitched event broadcast after a workspace switch completed; it
+   * carries the ID of the workspace now active.
+   */
+  workspaceSwitched: event<string>("workspace_switched"),
 } as const;

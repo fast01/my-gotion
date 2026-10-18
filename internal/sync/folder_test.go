@@ -153,6 +153,47 @@ func TestDownloadsRemoteOnlyFile(t *testing.T) {
 	}
 }
 
+func TestSyncsSyncedBlockDocuments(t *testing.T) {
+	dav := newDAVServer(t)
+	ws := newWorkspace(t)
+	e := ws.engine(dav.url())
+	rec := record(e)
+	rel := "synced/" + pageA + ".json"
+	content := `{"id":"` + pageA + `","blocks":{"type":"doc","content":[]},"updatedAt":1}`
+
+	// A canonical document created locally is uploaded like any page file.
+	ws.write(rel, content)
+	mustSync(t, e)
+	if got := dav.read(rel); got != content {
+		t.Fatalf("server content = %q", got)
+	}
+	if calls := rec.pullCalls(); len(calls) != 0 {
+		t.Errorf("a local edit is not a pull: %v", calls)
+	}
+
+	// A document another device wrote is downloaded and announced: open
+	// instances of the block must reload their canonical content.
+	remoteRel := "synced/" + pageB + ".json"
+	remoteContent := `{"id":"` + pageB + `","blocks":{"type":"doc","content":[]},"updatedAt":2}`
+	dav.write(remoteRel, remoteContent)
+	mustSync(t, e)
+	if got := ws.read(remoteRel); got != remoteContent {
+		t.Fatalf("local content = %q", got)
+	}
+	if calls := rec.pullCalls(); len(calls) != 1 || !slices.Equal(calls[0], []string{remoteRel}) {
+		t.Errorf("pulled callback calls = %v, want one call with [%s]", calls, remoteRel)
+	}
+
+	// Conflict copies stay local, like the other document folders.
+	ws.write("synced/"+pageA+".conflict-laptop-1.json", content)
+	dav.reset()
+	mustSync(t, e)
+	expectRequests(t, dav, 0, 0)
+	if dav.exists("synced/" + pageA + ".conflict-laptop-1.json") {
+		t.Error("a conflict copy must not be synced")
+	}
+}
+
 func TestEditsOnOneSideAreCopiedToTheOther(t *testing.T) {
 	dav := newDAVServer(t)
 	ws := newWorkspace(t)

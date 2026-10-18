@@ -24,6 +24,7 @@ import {
   type MentionSuggestionState,
 } from "./MentionNode";
 import { BookmarkInsertDialog, type LinkCardAttrs } from "./BookmarkNode";
+import { MathEditDialog, setMathEditListener, type MathEditRequest } from "./MathNode";
 import { CURRENT_SCHEMA_VERSION, protectUnknown, schemaTypesFromExtensions } from "./schemaGuard";
 import { WorkspaceService, events } from "../../mygo";
 import { useToast } from "../ui/Toast";
@@ -62,6 +63,7 @@ export function Editor({
   const [pageLinkState, setPageLinkState] = useState<PageLinkSuggestionState | null>(null);
   const [mentionState, setMentionState] = useState<MentionSuggestionState | null>(null);
   const [insertDialog, setInsertDialog] = useState<InsertDialogRequest | null>(null);
+  const [mathEdit, setMathEdit] = useState<MathEditRequest | null>(null);
   const [versionBannerDismissed, setVersionBannerDismissed] = useState(false);
   const onNavigatePageRef = useRef(onNavigatePage);
   onNavigatePageRef.current = onNavigatePage;
@@ -81,6 +83,16 @@ export function Editor({
         if (!activeEditor) return;
         insertMention(activeEditor, range, item);
         setMentionState(null);
+      },
+      onMathClick: (mathNode, pos) => {
+        const activeEditor = editorRef.current;
+        if (!activeEditor) return;
+        setMathEdit({
+          editor: activeEditor,
+          pos,
+          kind: mathNode.type.name === "inlineMath" ? "inline" : "block",
+          latex: String(mathNode.attrs.latex ?? ""),
+        });
       },
     });
     const slashExtension = createSlashSuggestionExtension({
@@ -249,6 +261,7 @@ export function Editor({
   }, [editor, pageId, toast, schemaTypes]);
 
   useEffect(() => setInsertDialogListener(setInsertDialog), []);
+  useEffect(() => setMathEditListener(setMathEdit), []);
 
   const handleSelectCommand = (item: CommandItem) => {
     if (editor && suggestionState?.range) {
@@ -293,6 +306,46 @@ export function Editor({
       .insertContent({ type: insertDialog.kind, attrs })
       .run();
     setInsertDialog(null);
+  };
+
+  const handleMathEditSubmit = (latex: string) => {
+    if (!mathEdit) return;
+    const { editor: activeEditor, pos } = mathEdit;
+    activeEditor
+      .chain()
+      .focus()
+      .command(({ tr }) => {
+        const mathNode = tr.doc.nodeAt(pos);
+        if (!mathNode || (mathNode.type.name !== "inlineMath" && mathNode.type.name !== "blockMath")) {
+          return false;
+        }
+        if (!latex.trim()) {
+          tr.delete(pos, pos + mathNode.nodeSize);
+          return true;
+        }
+        tr.setNodeMarkup(pos, mathNode.type, { ...mathNode.attrs, latex });
+        return true;
+      })
+      .run();
+    setMathEdit(null);
+  };
+
+  const handleMathEditCancel = () => {
+    if (!mathEdit) return;
+    const { editor: activeEditor, pos } = mathEdit;
+    const mathNode = activeEditor.state.doc.nodeAt(pos);
+    const isFormula =
+      mathNode && (mathNode.type.name === "inlineMath" || mathNode.type.name === "blockMath");
+    if (isFormula && !String(mathNode.attrs.latex ?? "").trim()) {
+      activeEditor
+        .chain()
+        .command(({ tr }) => {
+          tr.delete(pos, pos + mathNode.nodeSize);
+          return true;
+        })
+        .run();
+    }
+    setMathEdit(null);
   };
 
   const showVersionBanner =
@@ -378,6 +431,16 @@ export function Editor({
           kind={insertDialog.kind}
           onCancel={() => setInsertDialog(null)}
           onSubmit={handleInsertDialogSubmit}
+        />
+      )}
+
+      {mathEdit && (
+        <MathEditDialog
+          key={`${mathEdit.kind}:${mathEdit.pos}:${mathEdit.latex}`}
+          kind={mathEdit.kind}
+          initialLatex={mathEdit.latex}
+          onCancel={handleMathEditCancel}
+          onSubmit={handleMathEditSubmit}
         />
       )}
     </div>

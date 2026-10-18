@@ -51,7 +51,7 @@ func TestDeletePageMovesTheSubtreeToTheTrash(t *testing.T) {
 	child := mustPage(t, svc, parent, "Child")
 	grand := mustPage(t, svc, child, "Grand")
 	mustPage(t, svc, "", "Other")
-	if err := svc.SavePageContent(grand, textDoc("needle in a haystack")); err != nil {
+	if err := svc.SavePageContent(grand, 1, textDoc("needle in a haystack")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,7 +111,7 @@ func TestRestorePageBringsTheSubtreeBack(t *testing.T) {
 	parent := mustPage(t, svc, "", "Parent")
 	child := mustPage(t, svc, parent, "Child")
 	grand := mustPage(t, svc, child, "Grand")
-	if err := svc.SavePageContent(grand, textDoc("needle in a haystack")); err != nil {
+	if err := svc.SavePageContent(grand, 1, textDoc("needle in a haystack")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,7 +227,7 @@ func TestPurgePageDeletesTheWholeSubtree(t *testing.T) {
 	child := mustPage(t, svc, parent, "Child")
 	grand := mustPage(t, svc, child, "Grand")
 	mustPage(t, svc, "", "Other")
-	if err := svc.SavePageContent(grand, textDoc("needle in a haystack")); err != nil {
+	if err := svc.SavePageContent(grand, 1, textDoc("needle in a haystack")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -352,10 +352,10 @@ func TestDuplicatePageCopiesTheLiveSubtree(t *testing.T) {
 	if err := svc.MovePage(b, "", 200); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(a, textDoc("alpha body")); err != nil {
+	if err := svc.SavePageContent(a, 1, textDoc("alpha body")); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(aGrand, textDoc("grand body")); err != nil {
+	if err := svc.SavePageContent(aGrand, 1, textDoc("grand body")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.UpdatePageMeta(a, "🚀", "linear-gradient(red, blue)"); err != nil {
@@ -424,7 +424,7 @@ func TestDuplicateRowAddsAnotherRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(row.ID, textDoc("row body")); err != nil {
+	if err := svc.SavePageContent(row.ID, 1, textDoc("row body")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -460,13 +460,13 @@ func TestBacklinksFollowPageLinkNodes(t *testing.T) {
 	a := mustPage(t, svc, "", "A")
 	b := mustPage(t, svc, "", "B")
 	c := mustPage(t, svc, "", "C")
-	if err := svc.SavePageContent(b, linkDoc("see A", a)); err != nil {
+	if err := svc.SavePageContent(b, 1, linkDoc("see A", a)); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(c, linkDoc("also A", a, a)); err != nil {
+	if err := svc.SavePageContent(c, 1, linkDoc("also A", a, a)); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(a, linkDoc("myself", a)); err != nil {
+	if err := svc.SavePageContent(a, 1, linkDoc("myself", a)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -481,7 +481,7 @@ func TestBacklinksFollowPageLinkNodes(t *testing.T) {
 	}
 
 	// Rewriting a page's content replaces the links it had.
-	if err := svc.SavePageContent(c, textDoc("no link now")); err != nil {
+	if err := svc.SavePageContent(c, 1, textDoc("no link now")); err != nil {
 		t.Fatal(err)
 	}
 	if got := resultIDs(mustBacklinks(t, svc, a)); !reflect.DeepEqual(got, sortedIDs(b)) {
@@ -508,7 +508,7 @@ func TestBacklinksFollowPageLinkNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(row.ID, linkDoc("row ref", a)); err != nil {
+	if err := svc.SavePageContent(row.ID, 1, linkDoc("row ref", a)); err != nil {
 		t.Fatal(err)
 	}
 	check := func(svc *WorkspaceService) {
@@ -613,5 +613,93 @@ func TestMovePageRejectsCycles(t *testing.T) {
 	}
 	if err := svc.MovePage(parent, grand, 1); err != nil {
 		t.Errorf("moving a page under an unrelated page should work: %v", err)
+	}
+}
+
+func TestSavePageContentStoresSchemaVersion(t *testing.T) {
+	root := t.TempDir()
+	svc := openWorkspace(t, root)
+	page := mustPage(t, svc, "", "Versioned")
+	blocks := textDoc("future blocks")
+
+	if err := svc.SavePageContent(page, 2, blocks); err != nil {
+		t.Fatalf("SavePageContent failed: %v", err)
+	}
+	stored, err := svc.GetPage(page)
+	if err != nil || stored.SchemaVersion != 2 {
+		t.Fatalf("schema version should be stored as given, got %+v (err %v)", stored, err)
+	}
+
+	// Zero means version 1 and therefore stays absent from the file.
+	if err := svc.SavePageContent(page, 0, blocks); err != nil {
+		t.Fatalf("SavePageContent with version 0 failed: %v", err)
+	}
+	if stored, _ := svc.GetPage(page); stored.SchemaVersion != 0 {
+		t.Errorf("version 0 should stay at its zero value, got %+v", stored)
+	}
+
+	// A negative version is refused before anything is written.
+	before, err := svc.GetPage(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SavePageContent(page, -1, textDoc("rejected write")); err == nil {
+		t.Fatal("a negative schema version should be rejected")
+	}
+	after, err := svc.GetPage(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.SchemaVersion != before.SchemaVersion || string(after.Blocks) != string(before.Blocks) {
+		t.Errorf("a rejected save must not touch the page, got %+v", after)
+	}
+
+	// The version travels with the page file across a restart.
+	if err := svc.SavePageContent(page, 3, blocks); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openWorkspace(t, root)
+	if stored, err := reopened.GetPage(page); err != nil || stored.SchemaVersion != 3 {
+		t.Errorf("schema version should survive a restart, got %+v (err %v)", stored, err)
+	}
+}
+
+func TestPageMentionsProduceBacklinks(t *testing.T) {
+	svc := openWorkspace(t, t.TempDir())
+	target := mustPage(t, svc, "", "Target")
+	source := mustPage(t, svc, "", "Source")
+
+	mentionDoc := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[
+		{"type":"text","text":"see "},
+		{"type":"mention","attrs":{"type":"page","id":"` + target + `","label":"Target"}},
+		{"type":"text","text":" on "},
+		{"type":"mention","attrs":{"type":"date","date":"2026-10-18","label":"Today"}}]}]}`)
+	if err := svc.SavePageContent(source, 1, mentionDoc); err != nil {
+		t.Fatalf("SavePageContent failed: %v", err)
+	}
+
+	links := mustBacklinks(t, svc, target)
+	if len(links) != 1 || links[0].ID != source {
+		t.Fatalf("a page mention should produce one backlink, got %+v", links)
+	}
+	if links[0].BacklinkKind != index.BacklinkKindMention {
+		t.Errorf("mention backlink should carry kind %q, got %+v", index.BacklinkKindMention, links[0])
+	}
+
+	// A date mention names no page and must not create a link.
+	if hits, _ := svc.SearchPages("Today"); len(hits) != 1 {
+		t.Errorf("a date mention should still be indexed as text, got %+v", hits)
+	}
+
+	// An explicit pageLink replaces the mention kind for the same target.
+	if err := svc.SavePageContent(source, 1, linkDoc("explicit", target)); err != nil {
+		t.Fatal(err)
+	}
+	links = mustBacklinks(t, svc, target)
+	if len(links) != 1 || links[0].BacklinkKind != index.BacklinkKindLink {
+		t.Errorf("explicit link kind should replace the mention, got %+v", links)
 	}
 }

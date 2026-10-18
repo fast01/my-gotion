@@ -72,7 +72,7 @@ func TestWorkspaceService(t *testing.T) {
 
 	// 4b. Test SavePageContent
 	testBlocks := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hello World"}]}]}`)
-	if err := svc.SavePageContent(childPage.ID, testBlocks); err != nil {
+	if err := svc.SavePageContent(childPage.ID, 1, testBlocks); err != nil {
 		t.Fatalf("SavePageContent failed: %v", err)
 	}
 	pageWithContent, err := svc.GetPage(childPage.ID)

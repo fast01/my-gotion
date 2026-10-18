@@ -21,11 +21,12 @@ func (s *WorkspaceService) startSync() {
 	s.syncEngine.Start()
 }
 
-// onSyncPulled runs after a sync wrote pages or databases that another device
-// changed. The files are the source of truth, so the index is rebuilt from them,
-// and the pulled pages are announced so an open editor can reload instead of
-// saving its stale copy over them. RebuildIndex already announces the tree and
-// the databases. It must not call touch: pulled files are already on the server.
+// onSyncPulled runs after a sync wrote pages, databases or synced-block
+// documents that another device changed. The files are the source of truth, so
+// the index is rebuilt from them, and the pulled pages and synced blocks are
+// announced so an open editor can reload instead of saving its stale copy over
+// them. RebuildIndex already announces the tree and the databases. It must not
+// call touch: pulled files are already on the server.
 func (s *WorkspaceService) onSyncPulled(changed []string) {
 	if err := s.RebuildIndex(); err != nil {
 		log.Printf("storage: index rebuild after sync failed: %v", err)
@@ -34,6 +35,12 @@ func (s *WorkspaceService) onSyncPulled(changed []string) {
 	for _, rel := range changed {
 		if file, ok := strings.CutPrefix(rel, "pages/"); ok {
 			_ = PageUpdated.Broadcast(strings.TrimSuffix(file, ".json"))
+			continue
+		}
+		// Synced documents are not indexed; their open instances reload
+		// their canonical content when the event arrives.
+		if file, ok := strings.CutPrefix(rel, "synced/"); ok {
+			_ = SyncedBlockUpdated.Broadcast(strings.TrimSuffix(file, ".json"))
 		}
 	}
 }

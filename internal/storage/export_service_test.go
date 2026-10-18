@@ -58,7 +58,7 @@ func TestStartExportPageMarkdownWithAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hello"}]},{"type":"image","attrs":{"src":` + quoteJSON(assetURL) + `,"alt":"pic"}}]}`)
-	if err := svc.SavePageContent(page, blocks); err != nil {
+	if err := svc.SavePageContent(page, 1, blocks); err != nil {
 		t.Fatal(err)
 	}
 
@@ -108,7 +108,7 @@ func TestStartExportWorkspaceZip(t *testing.T) {
 	svc := openWorkspace(t, t.TempDir())
 	root := mustPage(t, svc, "", "Root")
 	child := mustPage(t, svc, root, "Child")
-	if err := svc.SavePageContent(child, textDoc("nested body")); err != nil {
+	if err := svc.SavePageContent(child, 1, textDoc("nested body")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -203,7 +203,7 @@ func TestBackupAndRestoreRoundTrip(t *testing.T) {
 	svc := openWorkspace(t, root)
 
 	kept := mustPage(t, svc, "", "Kept")
-	if err := svc.SavePageContent(kept, textDoc("original")); err != nil {
+	if err := svc.SavePageContent(kept, 1, textDoc("original")); err != nil {
 		t.Fatal(err)
 	}
 	keptDoc, _ := svc.GetPage(kept)
@@ -297,7 +297,7 @@ func TestStartExportPageHTMLIncludesSubtreeAndInlinesAssets(t *testing.T) {
 	svc := openWorkspace(t, t.TempDir())
 	root := mustPage(t, svc, "", "HTML Root")
 	child := mustPage(t, svc, root, "HTML Child")
-	if err := svc.SavePageContent(child, textDoc("child body")); err != nil {
+	if err := svc.SavePageContent(child, 1, textDoc("child body")); err != nil {
 		t.Fatal(err)
 	}
 	assetURL, err := svc.UploadAsset("pic.png", base64.StdEncoding.EncodeToString([]byte("image-bytes")))
@@ -305,7 +305,7 @@ func TestStartExportPageHTMLIncludesSubtreeAndInlinesAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"image","attrs":{"src":` + quoteJSON(assetURL) + `,"alt":"pic"}}]}]}`)
-	if err := svc.SavePageContent(root, blocks); err != nil {
+	if err := svc.SavePageContent(root, 1, blocks); err != nil {
 		t.Fatal(err)
 	}
 

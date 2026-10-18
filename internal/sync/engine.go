@@ -135,9 +135,10 @@ func (e *SyncEngine) SetConflictCallback(cb func(name string)) {
 	e.statusMu.Unlock()
 }
 
-// SetPulledCallback registers a listener called after a sync wrote pages or
-// databases from the server to disk, so the caller can rebuild its index. It
-// receives the workspace-relative paths written, e.g. "pages/<id>.json".
+// SetPulledCallback registers a listener called after a sync wrote pages,
+// databases or synced-block documents from the server to disk, so the caller
+// can rebuild its index and reload open editors. It receives the
+// workspace-relative paths written, e.g. "pages/<id>.json".
 func (e *SyncEngine) SetPulledCallback(cb func(changed []string)) {
 	e.statusMu.Lock()
 	e.onPulled = cb
@@ -412,7 +413,7 @@ func (e *SyncEngine) notify(out *outcome) {
 			onConflict(name)
 		}
 	}
-	if onPulled != nil && out.touchesIndex() {
+	if onPulled != nil && out.notifiesOwner() {
 		onPulled(slices.Concat(out.pulled, out.removed))
 	}
 }

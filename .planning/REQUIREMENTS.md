@@ -96,9 +96,9 @@ Which phases cover which requirements. Populated during roadmap creation.
 | EDIT-14 | Phase 9 | Complete |
 | EDIT-15 | Phase 9 | Complete |
 | EDIT-16 | Phase 9 | Complete |
-| EDIT-17 | Phase 10 | Pending |
-| EDIT-18 | Phase 10 | Pending |
-| EDIT-19 | Phase 10 | Pending |
+| EDIT-17 | Phase 10 | Complete |
+| EDIT-18 | Phase 10 | Complete |
+| EDIT-19 | Phase 10 | Complete |
 | WORK-06 | Phase 11 | Pending |
 | WORK-07 | Phase 11 | Pending |
 | WORK-08 | Phase 11 | Pending |

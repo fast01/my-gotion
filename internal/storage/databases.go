@@ -60,6 +60,8 @@ func (s *WorkspaceService) CreateDatabase(title string) (fs.DatabaseDoc, error) 
 // GetDatabase loads a database by ID. A database that has never saved a view
 // reports the synthesized default table view; the file is not written.
 func (s *WorkspaceService) GetDatabase(id string) (fs.DatabaseDoc, error) {
+	s.ioMu.RLock()
+	defer s.ioMu.RUnlock()
 	doc, err := s.dbStore.LoadDatabase(id)
 	if err != nil {
 		return fs.DatabaseDoc{}, err
@@ -70,6 +72,8 @@ func (s *WorkspaceService) GetDatabase(id string) (fs.DatabaseDoc, error) {
 
 // ListDatabases returns all databases.
 func (s *WorkspaceService) ListDatabases() ([]fs.DatabaseDoc, error) {
+	s.ioMu.RLock()
+	defer s.ioMu.RUnlock()
 	databases, err := s.dbStore.ListDatabases()
 	if err != nil {
 		return nil, err
@@ -139,6 +143,8 @@ func (s *WorkspaceService) UpdateDatabaseColumns(id string, columns []fs.ColumnD
 // ListViews returns the saved views of a database in their saved order. A
 // database without saved views reports the synthesized default table view.
 func (s *WorkspaceService) ListViews(databaseID string) ([]fs.DatabaseView, error) {
+	s.ioMu.RLock()
+	defer s.ioMu.RUnlock()
 	doc, err := s.dbStore.LoadDatabase(databaseID)
 	if err != nil {
 		return nil, fmt.Errorf("database not found: %w", err)
@@ -633,6 +639,8 @@ func (s *WorkspaceService) DeleteDatabaseRow(databaseID, rowID string) error {
 
 // GetDatabaseRows retrieves all rows for a database with sorting.
 func (s *WorkspaceService) GetDatabaseRows(databaseID string, sortCol string, sortAsc bool) ([]fs.DatabaseRow, error) {
+	s.ioMu.RLock()
+	defer s.ioMu.RUnlock()
 	return s.index.GetDatabaseRows(databaseID, sortCol, sortAsc)
 }
 

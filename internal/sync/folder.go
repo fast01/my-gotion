@@ -24,10 +24,12 @@ type folderSpec struct {
 }
 
 // syncedFolders is the sync set. Row data lives inside the page documents, so
-// pages/ carries database rows too.
+// pages/ carries database rows too. synced/ holds the canonical content of
+// synced blocks, which any page references by ID.
 var syncedFolders = []folderSpec{
 	{dir: "pages", include: isDocFile},
 	{dir: "databases", include: isDocFile},
+	{dir: "synced", include: isDocFile},
 	{dir: "assets", include: isAssetFile, immutable: true},
 }
 
@@ -37,8 +39,9 @@ func isSafeName(name string) bool {
 	return name != "" && !strings.HasPrefix(name, ".") && !strings.ContainsAny(name, `/\`)
 }
 
-// isDocFile selects the JSON documents of pages/ and databases/. Conflict copies
-// are local-only: they are what the user resolves, not something to spread.
+// isDocFile selects the JSON documents of pages/, databases/ and synced/.
+// Conflict copies are local-only: they are what the user resolves, not
+// something to spread.
 func isDocFile(name string) bool {
 	return isSafeName(name) && strings.HasSuffix(name, ".json") && !strings.Contains(name, ".conflict")
 }
@@ -57,11 +60,15 @@ type outcome struct {
 	held      int      // vanished files restored rather than deleted by the mass-deletion breaker
 }
 
-// touchesIndex reports whether the sync changed files the SQLite projection is
-// built from; assets alone do not need an index rebuild.
-func (o *outcome) touchesIndex() bool {
-	indexed := func(p string) bool { return strings.HasPrefix(p, "pages/") || strings.HasPrefix(p, "databases/") }
-	return slices.ContainsFunc(o.pulled, indexed) || slices.ContainsFunc(o.removed, indexed)
+// notifiesOwner reports whether the sync changed local data the owner must
+// react to. Indexed files need a projection rebuild; synced-block documents
+// are not indexed, but their open instances must reload. Assets alone need
+// neither.
+func (o *outcome) notifiesOwner() bool {
+	relevant := func(p string) bool {
+		return strings.HasPrefix(p, "pages/") || strings.HasPrefix(p, "databases/") || strings.HasPrefix(p, "synced/")
+	}
+	return slices.ContainsFunc(o.pulled, relevant) || slices.ContainsFunc(o.removed, relevant)
 }
 
 // run is the state of one sync attempt.

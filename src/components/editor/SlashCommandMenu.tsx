@@ -4,6 +4,7 @@ import type { Editor, Range } from "@tiptap/core";
 import { WorkspaceService } from "../../mygo";
 import { pickAndInsertMedia, type MediaKind } from "./MediaNode";
 import { insertColumns } from "./ColumnsNode";
+import { insertMath } from "./MathNode";
 import {
   Type,
   Heading1,
@@ -26,6 +27,10 @@ import {
   Globe,
   ListTree,
   Columns3,
+  Sigma,
+  SquareFunction,
+  Workflow,
+  Repeat,
 } from "lucide-react";
 
 export interface CommandItem {
@@ -57,6 +62,29 @@ const insertMediaAtCaret = (editor: Editor, range: Range, kind: MediaKind) => {
   editor.chain().focus().deleteRange(range).run();
   const { from, to } = editor.state.selection;
   pickAndInsertMedia(editor, { from, to }, kind);
+};
+
+const insertSyncedBlock = async (editor: Editor, range: Range) => {
+  editor.chain().focus().deleteRange(range).run();
+  try {
+    const doc = await WorkspaceService.createSyncedBlock({
+      type: "doc",
+      content: [{ type: "paragraph" }],
+    });
+    if (!doc) return;
+    const { $from } = editor.state.selection;
+    const target =
+      $from.parent.content.size === 0
+        ? { from: $from.before(), to: $from.after() }
+        : { from: $from.after(), to: $from.after() };
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(target, { type: "syncedBlock", attrs: { syncId: doc.id } })
+      .run();
+  } catch (err) {
+    console.error("Failed to create synced block:", err);
+  }
 };
 
 export const SLASH_COMMANDS: CommandItem[] = [
@@ -287,6 +315,43 @@ export const SLASH_COMMANDS: CommandItem[] = [
     icon: Columns3,
     group: "Advanced",
     command: (editor, range) => insertColumns(editor, range, 2),
+  },
+  {
+    title: "Formula (inline)",
+    description: "Insert a LaTeX formula inside the text.",
+    icon: Sigma,
+    group: "Media",
+    command: (editor, range) => insertMath({ editor, range, kind: "inline" }),
+  },
+  {
+    title: "Formula block",
+    description: "Insert a centered LaTeX formula block.",
+    icon: SquareFunction,
+    group: "Media",
+    command: (editor, range) => insertMath({ editor, range, kind: "block" }),
+  },
+  {
+    title: "Mermaid diagram",
+    description: "Draw a flowchart or diagram from Mermaid source.",
+    icon: Workflow,
+    group: "Media",
+    command: (editor, range) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent([{ type: "mermaid", attrs: { code: "" } }, { type: "paragraph" }])
+        .run();
+    },
+  },
+  {
+    title: "Synced block",
+    description: "Keep one piece of content in sync across pages.",
+    icon: Repeat,
+    group: "Media",
+    command: (editor, range) => {
+      void insertSyncedBlock(editor, range);
+    },
   },
 ];
 interface SlashCommandMenuProps {

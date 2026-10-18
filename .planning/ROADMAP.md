@@ -16,7 +16,7 @@ v1.1 在已稳定的方案 4 基线上补齐 Notion 克隆最常用的生产力�
 - [x] **Phase 7: 数据库保存视图与视图管理** - 数据库文档内的命名视图定义、视图 CRUD 与标签页、设备本地 UI 状态分层、失效条件清理。
 - [x] **Phase 8: 进阶数据库视图渲染** - 看板、日历、画廊三种渲染器共用同一行模型，含分数排序、日期契约与未分组兜底。
 - [x] **Phase 9: 编辑器进阶块 — Schema 守卫与轻量节点** - 未知块保留与 schema 版本、@提及、目录、书签/嵌入、PDF/音视频、分栏。
-- [ ] **Phase 10: 编辑器进阶块 — 重型与同步块** - 离线 KaTeX、惰性加载且净化的 Mermaid、带环检测的同步块。
+- [x] **Phase 10: 编辑器进阶块 — 重型与同步块** - 离线 KaTeX、惰性加载且净化的 Mermaid、带环检测的同步块。
 - [ ] **Phase 11: 组织效率与多工作区** - 收藏、最近访问、页面模板，以及带原子拆解的多工作区创建与切换。
 
 ---
@@ -109,7 +109,7 @@ v1.1 在已稳定的方案 4 基线上补齐 Notion 克隆最常用的生产力�
   - Pitfall 8：KaTeX/Mermaid 打包膨胀、SVG 注入 XSS、公式语法错误拖垮编辑器 → 动态 `import()`、严格模式 + DOMPurify、`throwOnError: false` + Error Boundary。
   - Pitfall 9：同步块无限递归与级联更新风暴 → 规范化存储、祖先 ID 集合检测、保存来源守卫与定向查询失效。
 **Research flag**: 同步块传播需对照 `mygo` 事件总线与 TanStack Query 失效机制验证；DOMPurify SVG profile 行为需实测。
-**Plans**: 0/TBD plans complete
+**Plans**: 2/2 plans complete
 
 ### Phase 11: 组织效率与多工作区
 
@@ -143,5 +143,5 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 7. 数据库保存视图与视图管理 | 2/2 | Complete | 2026-10-18 |
 | 8. 进阶数据库视图渲染 | 2/2 | Complete | 2026-10-18 |
 | 9. 编辑器进阶块 — Schema 守卫与轻量节点 | 2/2 | Complete | 2026-10-18 |
-| 10. 编辑器进阶块 — 重型与同步块 | 0/TBD | Pending | — |
+| 10. 编辑器进阶块 — 重型与同步块 | 2/2 | Complete | 2026-10-18 |
 | 11. 组织效率与多工作区 | 0/TBD | Pending | — |

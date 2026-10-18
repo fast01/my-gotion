@@ -14,10 +14,10 @@ import (
 	"my-gotion/internal/storage/fs"
 )
 
-func writeBackupFixture(t *testing.T) (string, fs.PageDoc, fs.DatabaseDoc, string, string) {
+func writeBackupFixture(t *testing.T) (string, fs.PageDoc, fs.DatabaseDoc, fs.SyncedBlockDoc, string, string) {
 	t.Helper()
 	baseDir := t.TempDir()
-	for _, dir := range []string{"pages", "databases", "assets"} {
+	for _, dir := range []string{"pages", "databases", "synced", "assets"} {
 		if err := os.MkdirAll(filepath.Join(baseDir, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -38,6 +38,12 @@ func writeBackupFixture(t *testing.T) (string, fs.PageDoc, fs.DatabaseDoc, strin
 	database := fs.DatabaseDoc{ID: uuid.NewString(), Title: "DB", CreatedAt: 1, UpdatedAt: 2}
 	databaseData, _ := json.Marshal(database)
 	if err := os.WriteFile(filepath.Join(baseDir, "databases", database.ID+".json"), databaseData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	synced := fs.SyncedBlockDoc{ID: uuid.NewString(), Blocks: docJSON(t, paragraph(textNode("shared"))), UpdatedAt: 3}
+	syncedData, _ := json.Marshal(synced)
+	if err := os.WriteFile(filepath.Join(baseDir, "synced", synced.ID+".json"), syncedData, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -67,11 +73,11 @@ func writeBackupFixture(t *testing.T) (string, fs.PageDoc, fs.DatabaseDoc, strin
 		t.Fatal(err)
 	}
 
-	return baseDir, page, database, asset, conflict
+	return baseDir, page, database, synced, asset, conflict
 }
 
 func TestCreateBackupIncludesOnlyPortableData(t *testing.T) {
-	baseDir, _, _, asset, _ := writeBackupFixture(t)
+	baseDir, _, _, synced, asset, _ := writeBackupFixture(t)
 
 	var buffer bytes.Buffer
 	if err := CreateBackup(&buffer, BackupOptions{BaseDir: baseDir}); err != nil {
@@ -79,7 +85,7 @@ func TestCreateBackupIncludesOnlyPortableData(t *testing.T) {
 	}
 	files := mustReadZip(t, buffer.Bytes())
 
-	for _, name := range []string{"sync_config.json", "assets/" + asset} {
+	for _, name := range []string{"sync_config.json", "assets/" + asset, "synced/" + synced.ID + ".json"} {
 		if _, ok := files[name]; !ok {
 			t.Fatalf("backup is missing %s; entries: %v", name, keysOf(files))
 		}
@@ -92,7 +98,7 @@ func TestCreateBackupIncludesOnlyPortableData(t *testing.T) {
 }
 
 func TestRestoreWorkspaceRoundTrip(t *testing.T) {
-	sourceDir, page, database, asset, _ := writeBackupFixture(t)
+	sourceDir, page, database, synced, asset, _ := writeBackupFixture(t)
 	archivePath := filepath.Join(t.TempDir(), "backup.zip")
 	file, err := os.Create(archivePath)
 	if err != nil {
@@ -111,6 +117,12 @@ func TestRestoreWorkspaceRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(destDir, "pages", staleID+".json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(destDir, "synced"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(destDir, "synced", staleID+".json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,6 +150,20 @@ func TestRestoreWorkspaceRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(destDir, "assets", asset)); err != nil {
 		t.Fatalf("restored asset missing: %v", err)
 	}
+	restoredSynced, err := os.ReadFile(filepath.Join(destDir, "synced", synced.ID+".json"))
+	if err != nil {
+		t.Fatalf("restored synced block missing: %v", err)
+	}
+	var restoredSyncedDoc fs.SyncedBlockDoc
+	if err := json.Unmarshal(restoredSynced, &restoredSyncedDoc); err != nil {
+		t.Fatal(err)
+	}
+	if restoredSyncedDoc.ID != synced.ID {
+		t.Fatalf("restored synced block = %+v", restoredSyncedDoc)
+	}
+	if _, err := os.Stat(filepath.Join(destDir, "synced", staleID+".json")); !os.IsNotExist(err) {
+		t.Fatal("restore must replace the synced folder")
+	}
 	config, err := os.ReadFile(filepath.Join(destDir, "sync_config.json"))
 	if err != nil || !strings.Contains(string(config), "dav.example") {
 		t.Fatalf("restored sync config missing: %v %s", err, config)
@@ -147,6 +173,8 @@ func TestRestoreWorkspaceRoundTrip(t *testing.T) {
 func TestRestoreWorkspaceRejectsTraversalAndInvalidDocuments(t *testing.T) {
 	validPage := fs.PageDoc{ID: uuid.NewString(), Title: "ok"}
 	validPageJSON, _ := json.Marshal(validPage)
+	validSynced := fs.SyncedBlockDoc{ID: uuid.NewString(), Blocks: json.RawMessage(`{"type":"doc","content":[]}`)}
+	validSyncedJSON, _ := json.Marshal(validSynced)
 
 	cases := []struct {
 		name    string
@@ -183,6 +211,10 @@ func TestRestoreWorkspaceRejectsTraversalAndInvalidDocuments(t *testing.T) {
 		{
 			name:    "id mismatch",
 			entries: []zipEntrySpec{{Name: "pages/" + uuid.NewString() + ".json", Content: string(validPageJSON)}},
+		},
+		{
+			name:    "synced id mismatch",
+			entries: []zipEntrySpec{{Name: "synced/" + uuid.NewString() + ".json", Content: string(validSyncedJSON)}},
 		},
 		{
 			name:    "unknown top level",

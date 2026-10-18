@@ -37,9 +37,10 @@ type backupFile struct {
 	info os.FileInfo
 }
 
-// CreateBackup writes pages/, databases/, assets/ and sync_config.json to w.
-// The SQLite cache, sync bookkeeping, the sync trash and conflict copies are
-// deliberately left out: they are either rebuildable or device-local.
+// CreateBackup writes pages/, databases/, synced/, assets/ and
+// sync_config.json to w. The SQLite cache, sync bookkeeping, the sync trash
+// and conflict copies are deliberately left out: they are either rebuildable
+// or device-local.
 func CreateBackup(w io.Writer, opts BackupOptions) error {
 	ctx := opts.Context
 	if ctx == nil {
@@ -93,7 +94,7 @@ func CreateBackup(w io.Writer, opts BackupOptions) error {
 
 func collectBackupFiles(baseDir string) ([]backupFile, error) {
 	var files []backupFile
-	for _, dir := range []string{"pages", "databases", "assets"} {
+	for _, dir := range []string{"pages", "databases", "synced", "assets"} {
 		root := filepath.Join(baseDir, dir)
 		err := filepath.WalkDir(root, func(current string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -123,7 +124,7 @@ func collectBackupFiles(baseDir string) ([]backupFile, error) {
 			if strings.Contains(name, ".conflict-") || strings.HasSuffix(name, ".tmp") {
 				return nil
 			}
-			if dir == "pages" || dir == "databases" {
+			if dir == "pages" || dir == "databases" || dir == "synced" {
 				if err := validateDocumentName(name); err != nil {
 					return nil
 				}
@@ -184,7 +185,7 @@ func RestoreWorkspace(ctx context.Context, baseDir, zipPath string, progress fun
 	}
 	defer os.RemoveAll(staging)
 
-	for _, dir := range []string{"pages", "databases", "assets"} {
+	for _, dir := range []string{"pages", "databases", "synced", "assets"} {
 		if err := os.MkdirAll(filepath.Join(staging, dir), 0o755); err != nil {
 			return fmt.Errorf("failed to prepare staging directory: %w", err)
 		}
@@ -256,7 +257,7 @@ func validateRestoreEntries(entries []*zip.File) error {
 			if len(segments) != 1 {
 				return fmt.Errorf("unexpected file below sync_config.json: %q", name)
 			}
-		case "pages", "databases":
+		case "pages", "databases", "synced":
 			if len(segments) != 2 {
 				return fmt.Errorf("unexpected nested document path %q", name)
 			}
@@ -305,7 +306,7 @@ func archiveSegments(name string) ([]string, error) {
 
 func isRestoreDirectory(name string) bool {
 	switch name {
-	case "pages", "databases", "assets":
+	case "pages", "databases", "synced", "assets":
 		return true
 	default:
 		return false
@@ -370,6 +371,21 @@ func extractRestoreEntry(staging string, entry *zip.File) error {
 			return fmt.Errorf("database %s contains id %q", segments[1], doc.ID)
 		}
 		return writeStagedFile(staging, path.Join("databases", segments[1]), data)
+
+	case "synced":
+		id := strings.TrimSuffix(segments[1], ".json")
+		data, err := readZipEntry(entry, maxDocumentSize)
+		if err != nil {
+			return err
+		}
+		var doc storagefs.SyncedBlockDoc
+		if err := json.Unmarshal(data, &doc); err != nil {
+			return fmt.Errorf("synced block %s is not valid JSON: %w", segments[1], err)
+		}
+		if doc.ID != id {
+			return fmt.Errorf("synced block %s contains id %q", segments[1], doc.ID)
+		}
+		return writeStagedFile(staging, path.Join("synced", segments[1]), data)
 
 	case "assets":
 		return extractAsset(staging, segments[1], entry)
@@ -445,10 +461,10 @@ type swapItem struct {
 	optional  bool
 }
 
-// swapWorkspaceDirectories replaces pages/, databases/, assets/ and, when the
-// archive carries one, sync_config.json. Each item is swapped with a rename, so
-// a reader never observes a half-written directory. If a rename fails, the
-// already-moved items are rolled back.
+// swapWorkspaceDirectories replaces pages/, databases/, synced/, assets/ and,
+// when the archive carries one, sync_config.json. Each item is swapped with a
+// rename, so a reader never observes a half-written directory. If a rename
+// fails, the already-moved items are rolled back.
 func swapWorkspaceDirectories(baseDir, staging string) error {
 	backupDir, err := os.MkdirTemp(baseDir, ".restore-old-")
 	if err != nil {
@@ -459,6 +475,7 @@ func swapWorkspaceDirectories(baseDir, staging string) error {
 	items := []*swapItem{
 		{name: "pages", staged: filepath.Join(staging, "pages"), current: filepath.Join(baseDir, "pages"), backup: filepath.Join(backupDir, "pages")},
 		{name: "databases", staged: filepath.Join(staging, "databases"), current: filepath.Join(baseDir, "databases"), backup: filepath.Join(backupDir, "databases")},
+		{name: "synced", staged: filepath.Join(staging, "synced"), current: filepath.Join(baseDir, "synced"), backup: filepath.Join(backupDir, "synced")},
 		{name: "assets", staged: filepath.Join(staging, "assets"), current: filepath.Join(baseDir, "assets"), backup: filepath.Join(backupDir, "assets")},
 		{
 			name:     "sync_config.json",

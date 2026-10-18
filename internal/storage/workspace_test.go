@@ -131,7 +131,7 @@ func TestRowsSurviveCacheWipe(t *testing.T) {
 	if err := svc.UpdateDatabaseRowProperty(db.ID, second.ID, "Beta v2", json.RawMessage(`{"status": true, "tags": "opt-2"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SavePageContent(first.ID, textDoc("kickoff agenda")); err != nil {
+	if err := svc.SavePageContent(first.ID, 1, textDoc("kickoff agenda")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -519,7 +519,7 @@ func TestSearchReportsPagesDatabasesAndRows(t *testing.T) {
 	}
 
 	// Body edits of a record page reach the search index.
-	if err := svc.SavePageContent(row.ID, textDoc("migratory herd")); err != nil {
+	if err := svc.SavePageContent(row.ID, 1, textDoc("migratory herd")); err != nil {
 		t.Fatal(err)
 	}
 	if hits, _ := svc.SearchPages("migratory"); len(hits) != 1 || hits[0].ID != row.ID {

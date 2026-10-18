@@ -815,3 +815,290 @@
     opacity: 1;
   }
 }
+
+/* Formulas */
+.ProseMirror .tiptap-mathematics-render {
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.ProseMirror .tiptap-mathematics-render--editable:hover {
+  background-color: var(--sidebar-hover);
+}
+
+.ProseMirror .tiptap-mathematics-render.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ProseMirror .inline-math-error,
+.ProseMirror .block-math-error {
+  padding: 0 0.25rem;
+  border: 1px dashed var(--danger);
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+}
+
+.ProseMirror .block-math-inner {
+  overflow-x: auto;
+  padding: 0.2rem 0;
+}
+
+.ProseMirror .katex-error {
+  border-bottom: 1px dashed var(--danger);
+  background-color: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger) !important;
+}
+
+/* Mermaid diagrams */
+.mermaid-block {
+  margin: 0.6rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--background-subtle);
+}
+
+.mermaid-block.is-selected {
+  border-color: var(--accent);
+}
+
+.mermaid-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.mermaid-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mermaid-status {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted-faint);
+}
+
+.mermaid-tabs {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.1rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+}
+
+.mermaid-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border: none;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mermaid-tab.is-active {
+  background-color: var(--sidebar-hover);
+  color: var(--foreground);
+}
+
+.mermaid-diagram {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 0.75rem;
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-source-input {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: none;
+  background: transparent;
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.mermaid-empty {
+  padding: 1rem 0.75rem;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-faint);
+}
+
+.mermaid-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.7rem;
+}
+
+.mermaid-error-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.mermaid-error-source {
+  max-height: 12rem;
+  margin: 0;
+  overflow: auto;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--foreground-soft);
+  white-space: pre-wrap;
+}
+
+.mermaid-error-action {
+  align-self: flex-start;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+  font-size: 11.5px;
+  color: var(--foreground-soft);
+  cursor: pointer;
+}
+
+.mermaid-error-action:hover {
+  background-color: var(--sidebar-hover);
+  color: var(--foreground);
+}
+
+.mermaid-caption-input {
+  display: block;
+  width: 100%;
+  padding: 0.15rem 0.7rem 0.5rem;
+  border: none;
+  background: transparent;
+  font-size: 11.5px;
+  color: var(--muted);
+  outline: none;
+}
+
+.mermaid-caption-input::placeholder {
+  color: var(--muted-faint);
+}
+
+/* Synced blocks */
+.synced-block {
+  margin: 0.6rem 0;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-md);
+  background-color: var(--background-subtle);
+}
+
+.synced-block.is-selected {
+  border-color: var(--accent);
+}
+
+.synced-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.synced-block-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.synced-block-status {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 11px;
+  color: var(--muted-faint);
+}
+
+.synced-block-status.is-error {
+  color: var(--danger);
+}
+
+.synced-block-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.7rem 0.75rem;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.synced-block-placeholder.is-error {
+  color: var(--danger);
+}
+
+.synced-block-retry {
+  flex-shrink: 0;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+  font-size: 11.5px;
+  color: var(--foreground-soft);
+  cursor: pointer;
+}
+
+.synced-block-retry:hover {
+  background-color: var(--sidebar-hover);
+  color: var(--foreground);
+}
+
+.synced-block-editor {
+  padding: 0.35rem 0.7rem 0.5rem;
+}
+
+.synced-block-editor[hidden] {
+  display: none;
+}
+
+.synced-block-body {
+  min-height: 1.6em;
+  outline: none;
+}
+
+.synced-block-body > * + * {
+  margin-top: 0.4em;
+}

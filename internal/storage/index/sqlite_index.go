@@ -21,8 +21,25 @@ type PageNode struct {
 	SortOrder float64     `json:"sortOrder"`
 	Children  []*PageNode `json:"children"`
 	TrashedAt int64       `json:"trashedAt,omitempty"`
-	CreatedAt int64       `json:"createdAt"`
-	UpdatedAt int64       `json:"updatedAt"`
+	// Starred reports whether the page is pinned in the favorites section.
+	Starred bool `json:"starred"`
+	// IsTemplate reports whether this node is a template root or one of its
+	// descendants. Templates never appear in the page tree; the templates
+	// section uses ListTemplates.
+	IsTemplate bool  `json:"isTemplate,omitempty"`
+	CreatedAt  int64 `json:"createdAt"`
+	UpdatedAt  int64 `json:"updatedAt"`
+}
+
+// RecentPage is one entry of the device-local recent access list. It is
+// resolved against the page projection, so a page that was deleted or turned
+// into a template disappears from the list.
+type RecentPage struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Icon       string `json:"icon,omitempty"`
+	DatabaseID string `json:"databaseId,omitempty"`
+	AccessedAt int64  `json:"accessedAt"`
 }
 
 // SearchResult kinds.
@@ -65,12 +82,13 @@ const (
 	mentionNodeType  = "mention"
 )
 
-// hiddenCTE defines hidden(id): every page the trash hides, i.e. pages with a
-// trashed_at plus all of their descendants. UNION (not UNION ALL) keeps the
-// walk finite even if a parent cycle sneaks in through sync.
+// hiddenCTE defines hidden(id): every page the tree must not show, i.e. pages
+// in the trash or marked as templates, plus all of their descendants. UNION
+// (not UNION ALL) keeps the walk finite even if a parent cycle sneaks in
+// through sync.
 const hiddenCTE = `
 WITH RECURSIVE hidden(id) AS (
-	SELECT id FROM pages_index WHERE trashed_at IS NOT NULL
+	SELECT id FROM pages_index WHERE trashed_at IS NOT NULL OR is_template = 1
 	UNION
 	SELECT c.id FROM pages_index c JOIN hidden h ON c.parent_id = h.id
 )`
@@ -115,6 +133,8 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		sort_order REAL NOT NULL DEFAULT 0,
 		database_id TEXT,
 		trashed_at INTEGER,
+		starred INTEGER NOT NULL DEFAULT 0,
+		is_template INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
 	);
@@ -164,6 +184,11 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 		PRIMARY KEY (source_id, target_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_links_target ON page_links(target_id);
+	CREATE TABLE IF NOT EXISTS recent_pages (
+		page_id TEXT PRIMARY KEY,
+		accessed_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_recent_pages_accessed ON recent_pages(accessed_at DESC);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
@@ -171,11 +196,28 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 	}
 
 	// Older caches predate these pages_index columns; add them in place.
-	for _, column := range []string{"database_id TEXT", "trashed_at INTEGER"} {
+	for _, column := range []string{
+		"database_id TEXT",
+		"trashed_at INTEGER",
+		"starred INTEGER NOT NULL DEFAULT 0",
+		"is_template INTEGER NOT NULL DEFAULT 0",
+	} {
 		if _, err := db.Exec("ALTER TABLE pages_index ADD COLUMN " + column); err != nil &&
 			!strings.Contains(err.Error(), "duplicate column name") {
 			db.Close()
 			return nil, fmt.Errorf("failed to migrate pages_index: %w", err)
+		}
+	}
+
+	// The flag indexes need the columns the migration above adds, so they are
+	// created only after it ran.
+	for _, stmt := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_pages_starred ON pages_index(starred) WHERE starred = 1",
+		"CREATE INDEX IF NOT EXISTS idx_pages_template ON pages_index(is_template) WHERE is_template = 1",
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("failed to create page flag index: %w", err)
 		}
 	}
 
@@ -206,8 +248,9 @@ func (idx *SQLiteIndex) SetUserVersion(v int) error {
 }
 
 // SchemaVersion is the current cache schema. Version 2 added the
-// database_views projection; version 3 added the kind of each page link.
-const SchemaVersion = 3
+// database_views projection; version 3 added the kind of each page link;
+// version 4 added the starred and is_template page flags.
+const SchemaVersion = 4
 
 // MigrateSchema runs the in-place column migrations older caches need and
 // records the current schema version. The projection tables themselves are
@@ -229,6 +272,19 @@ func (idx *SQLiteIndex) MigrateSchema() error {
 			return fmt.Errorf("failed to add page link kind: %w", err)
 		}
 	}
+	if v < 4 {
+		// Older caches predate the organization flags. A fresh cache already
+		// has both columns.
+		for _, column := range []string{
+			"starred INTEGER NOT NULL DEFAULT 0",
+			"is_template INTEGER NOT NULL DEFAULT 0",
+		} {
+			if _, err := idx.db.Exec("ALTER TABLE pages_index ADD COLUMN " + column); err != nil &&
+				!strings.Contains(err.Error(), "duplicate column name") {
+				return fmt.Errorf("failed to add page flag: %w", err)
+			}
+		}
+	}
 	return idx.SetUserVersion(SchemaVersion)
 }
 
@@ -240,11 +296,19 @@ func nullInt(n int64) sql.NullInt64 {
 	return sql.NullInt64{Int64: n, Valid: n != 0}
 }
 
+// boolInt stores a Go bool in SQLite's INTEGER column.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // UpsertPage inserts or updates a page record in pages_index.
 func (idx *SQLiteIndex) UpsertPage(p fs.PageDoc) error {
 	query := `
-	INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, trashed_at, created_at, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, trashed_at, starred, is_template, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		parent_id = excluded.parent_id,
 		title = excluded.title,
@@ -252,10 +316,13 @@ func (idx *SQLiteIndex) UpsertPage(p fs.PageDoc) error {
 		sort_order = excluded.sort_order,
 		database_id = excluded.database_id,
 		trashed_at = excluded.trashed_at,
+		starred = excluded.starred,
+		is_template = excluded.is_template,
 		updated_at = excluded.updated_at;
 	`
 	_, err := idx.db.Exec(query, p.ID, nullString(p.ParentID), p.Title, p.Icon, p.SortOrder,
-		nullString(p.DatabaseID), nullInt(p.TrashedAt), p.CreatedAt, p.UpdatedAt)
+		nullString(p.DatabaseID), nullInt(p.TrashedAt), boolInt(p.Starred), boolInt(p.IsTemplate),
+		p.CreatedAt, p.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to upsert page index: %w", err)
 	}
@@ -772,7 +839,7 @@ func (idx *SQLiteIndex) GetPageTree() ([]PageNode, error) {
 	// Row pages are real documents that belong to a database, so they never
 	// appear in the page tree.
 	rows, err := idx.db.Query(hiddenCTE + `
-		SELECT id, parent_id, title, icon, sort_order, created_at, updated_at
+		SELECT id, parent_id, title, icon, sort_order, starred, is_template, created_at, updated_at
 		FROM pages_index
 		WHERE database_id IS NULL AND id NOT IN (SELECT id FROM hidden)
 		ORDER BY sort_order ASC, created_at ASC
@@ -788,7 +855,7 @@ func (idx *SQLiteIndex) GetPageTree() ([]PageNode, error) {
 	for rows.Next() {
 		n := &PageNode{}
 		var parentID, icon sql.NullString
-		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.Starred, &n.IsTemplate, &n.CreatedAt, &n.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan page: %w", err)
 		}
 		if parentID.Valid {
@@ -824,7 +891,7 @@ func (idx *SQLiteIndex) GetPageTree() ([]PageNode, error) {
 // ancestor. Their subtrees stay out of the result.
 func (idx *SQLiteIndex) ListTrash() ([]PageNode, error) {
 	rows, err := idx.db.Query(hiddenCTE + `
-		SELECT id, parent_id, title, icon, sort_order, trashed_at, created_at, updated_at
+		SELECT id, parent_id, title, icon, sort_order, starred, is_template, trashed_at, created_at, updated_at
 		FROM pages_index
 		WHERE trashed_at IS NOT NULL AND database_id IS NULL
 		  AND (parent_id IS NULL OR parent_id NOT IN (SELECT id FROM hidden))
@@ -839,7 +906,7 @@ func (idx *SQLiteIndex) ListTrash() ([]PageNode, error) {
 	for rows.Next() {
 		n := PageNode{Children: make([]*PageNode, 0)}
 		var parentID, icon sql.NullString
-		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.TrashedAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.Starred, &n.IsTemplate, &n.TrashedAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan trashed page: %w", err)
 		}
 		n.ParentID = parentID.String
@@ -847,6 +914,129 @@ func (idx *SQLiteIndex) ListTrash() ([]PageNode, error) {
 		nodes = append(nodes, n)
 	}
 	return nodes, rows.Err()
+}
+
+// ListStarredPages returns the live, non-template pages pinned in the
+// favorites section, most recently edited first.
+func (idx *SQLiteIndex) ListStarredPages() ([]PageNode, error) {
+	rows, err := idx.db.Query(hiddenCTE + `
+		SELECT id, parent_id, title, icon, sort_order, starred, is_template, created_at, updated_at
+		FROM pages_index
+		WHERE starred = 1 AND database_id IS NULL
+		  AND id NOT IN (SELECT id FROM hidden)
+		ORDER BY updated_at DESC, title ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query starred pages: %w", err)
+	}
+	defer rows.Close()
+
+	nodes := make([]PageNode, 0)
+	for rows.Next() {
+		n := PageNode{Children: make([]*PageNode, 0)}
+		var parentID, icon sql.NullString
+		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.Starred, &n.IsTemplate, &n.CreatedAt, &n.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan starred page: %w", err)
+		}
+		n.ParentID = parentID.String
+		n.Icon = icon.String
+		nodes = append(nodes, n)
+	}
+	return nodes, rows.Err()
+}
+
+// ListTemplates returns the roots of every template, most recently edited
+// first. A template's descendant pages are not listed; they are copied with
+// the root.
+func (idx *SQLiteIndex) ListTemplates() ([]PageNode, error) {
+	rows, err := idx.db.Query(`
+		SELECT id, parent_id, title, icon, sort_order, starred, is_template, created_at, updated_at
+		FROM pages_index
+		WHERE is_template = 1 AND trashed_at IS NULL
+		  AND (parent_id IS NULL OR parent_id NOT IN (
+		      SELECT id FROM pages_index WHERE is_template = 1
+		  ))
+		ORDER BY updated_at DESC, title ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query templates: %w", err)
+	}
+	defer rows.Close()
+
+	nodes := make([]PageNode, 0)
+	for rows.Next() {
+		n := PageNode{Children: make([]*PageNode, 0)}
+		var parentID, icon sql.NullString
+		if err := rows.Scan(&n.ID, &parentID, &n.Title, &icon, &n.SortOrder, &n.Starred, &n.IsTemplate, &n.CreatedAt, &n.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan template: %w", err)
+		}
+		n.ParentID = parentID.String
+		n.Icon = icon.String
+		nodes = append(nodes, n)
+	}
+	return nodes, rows.Err()
+}
+
+// RecordRecentPage stamps a page as accessed now and prunes the list to the 50
+// most recent entries. The history is local to this cache; it never touches
+// the page file.
+func (idx *SQLiteIndex) RecordRecentPage(pageID string, accessedAt int64) error {
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`
+		INSERT INTO recent_pages (page_id, accessed_at) VALUES (?, ?)
+		ON CONFLICT(page_id) DO UPDATE SET accessed_at = excluded.accessed_at
+	`, pageID, accessedAt); err != nil {
+		return fmt.Errorf("failed to record page access: %w", err)
+	}
+	if _, err := tx.Exec(`
+		DELETE FROM recent_pages WHERE page_id NOT IN (
+			SELECT page_id FROM recent_pages
+			ORDER BY accessed_at DESC, page_id ASC
+			LIMIT 50
+		)
+	`); err != nil {
+		return fmt.Errorf("failed to prune recent pages: %w", err)
+	}
+	return tx.Commit()
+}
+
+// ListRecentPages returns the most recently accessed pages, newest first,
+// capped at 50. Entries whose page is gone, trashed or a template are skipped.
+func (idx *SQLiteIndex) ListRecentPages(limit int) ([]RecentPage, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 50
+	}
+
+	rows, err := idx.db.Query(hiddenCTE+`
+		SELECT r.page_id, p.title, p.icon, p.database_id, r.accessed_at
+		FROM recent_pages r
+		JOIN pages_index p ON p.id = r.page_id
+		WHERE p.trashed_at IS NULL AND p.id NOT IN (SELECT id FROM hidden)
+		ORDER BY r.accessed_at DESC, p.title ASC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query recent pages: %w", err)
+	}
+	defer rows.Close()
+
+	pages := make([]RecentPage, 0)
+	for rows.Next() {
+		var page RecentPage
+		var icon, databaseID sql.NullString
+		if err := rows.Scan(&page.ID, &page.Title, &icon, &databaseID, &page.AccessedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan recent page: %w", err)
+		}
+		page.Icon = icon.String
+		page.DatabaseID = databaseID.String
+		pages = append(pages, page)
+	}
+	return pages, rows.Err()
 }
 
 // DescendantIDs returns id and every page beneath it. With liveOnly set,
@@ -889,7 +1079,7 @@ func (idx *SQLiteIndex) NextSiblingSortOrder(parentID string, after float64) (fl
 	err := idx.db.QueryRow(`
 		SELECT MIN(sort_order) FROM pages_index
 		WHERE COALESCE(parent_id, '') = ? AND database_id IS NULL
-		  AND trashed_at IS NULL AND sort_order > ?
+		  AND trashed_at IS NULL AND is_template = 0 AND sort_order > ?
 	`, parentID, after).Scan(&next)
 	if err != nil {
 		return 0, false, fmt.Errorf("failed to query next sibling: %w", err)
@@ -927,8 +1117,8 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc, databases []fs.
 	}
 
 	pageStmt, err := tx.Prepare(`
-		INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, trashed_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+		INSERT INTO pages_index (id, parent_id, title, icon, sort_order, database_id, trashed_at, starred, is_template, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare insert: %w", err)
@@ -967,7 +1157,8 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc, databases []fs.
 			continue
 		}
 		if _, err := pageStmt.Exec(p.ID, nullString(p.ParentID), p.Title, p.Icon, p.SortOrder,
-			nullString(p.DatabaseID), nullInt(p.TrashedAt), p.CreatedAt, p.UpdatedAt); err != nil {
+			nullString(p.DatabaseID), nullInt(p.TrashedAt), boolInt(p.Starred), boolInt(p.IsTemplate),
+			p.CreatedAt, p.UpdatedAt); err != nil {
 			return fmt.Errorf("failed to insert page %s: %w", p.ID, err)
 		}
 		plainText, links := ExtractContent(p.Blocks)

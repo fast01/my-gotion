@@ -40,8 +40,15 @@ type PageDoc struct {
 	// Only the page that was deleted carries it; its descendants are hidden
 	// through their ancestor and keep a zero value.
 	TrashedAt int64 `json:"trashedAt,omitempty"`
-	CreatedAt int64 `json:"createdAt"`
-	UpdatedAt int64 `json:"updatedAt"`
+	// Starred pins the page in the sidebar's favorites section. It is a page
+	// field, not local state, so it syncs with the document.
+	Starred bool `json:"starred,omitempty"`
+	// IsTemplate marks a page as a template. Templates and their descendants
+	// are kept out of the page tree, search and backlinks; only the templates
+	// section lists them.
+	IsTemplate bool  `json:"isTemplate,omitempty"`
+	CreatedAt  int64 `json:"createdAt"`
+	UpdatedAt  int64 `json:"updatedAt"`
 }
 
 // PageStore handles atomic file persistence for pages in data/pages/.

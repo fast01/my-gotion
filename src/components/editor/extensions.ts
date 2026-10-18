@@ -34,6 +34,10 @@ import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table
 import { CalloutNode } from "./CalloutNode";
 import { ToggleNode } from "./ToggleNode";
 import { PageLinkNode } from "./PageLinkNode";
+import { BlockMathNode, InlineMathNode } from "./MathNode";
+import { MermaidNode } from "./MermaidNode";
+import { SyncedBlockNode } from "./SyncedBlockNode";
+import type { Node as PMNode } from "@tiptap/pm/model";
 
 export const lowlight = createLowlight(common);
 
@@ -540,11 +544,125 @@ export const BlockMove = Extension.create({
   },
 });
 
+/* ---------------------------------------------------------------------------
+ * Heavy blocks: diagrams, synced content and math
+ * ------------------------------------------------------------------------ */
+
+export const Mermaid = Node.create({
+  name: "mermaid",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      code: { default: "", rendered: false },
+      caption: { default: "", rendered: false },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="mermaid"]' }];
+  },
+
+  renderHTML() {
+    return ["div", { "data-type": "mermaid", class: "mermaid-block" }];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(MermaidNode);
+  },
+});
+
+export const SyncedBlock = Node.create({
+  name: "syncedBlock",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      syncId: { default: "", rendered: false },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="synced-block"]' }];
+  },
+
+  renderHTML() {
+    return ["div", { "data-type": "synced-block", class: "synced-block" }];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(SyncedBlockNode);
+  },
+});
+
+/**
+ * Content allowed inside a synced block. A synced block never nests another
+ * one, so the canonical document's own node type stays out of this schema.
+ */
+export function getSyncedBlockContentExtensions() {
+  return [
+    StarterKit.configure({
+      codeBlock: false,
+      link: false,
+      heading: false,
+    }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Placeholder.configure({ placeholder: "Empty synced block" }),
+    Highlight.configure({ multicolor: true }),
+    Link.configure({
+      openOnClick: false,
+      HTMLAttributes: {
+        rel: "noopener noreferrer",
+        target: "_blank",
+      },
+      validate: (url) => /^(https?|mailto):/i.test(url),
+    }),
+    CustomCodeBlock,
+    Callout,
+    Toggle,
+    ToggleSummary,
+    ToggleContent,
+    HeadingWithIds,
+    HeadingIds,
+    PageLink.configure({ onNavigate: () => undefined }),
+    TableOfContents,
+    Bookmark,
+    Embed,
+    Pdf,
+    Video,
+    Audio,
+    ColumnList,
+    Column,
+    UnknownBlock,
+    Table,
+    TableRow,
+    TableHeader,
+    TableCell,
+    Image.configure({
+      inline: false,
+      allowBase64: true,
+      HTMLAttributes: {
+        class: "rounded-lg max-w-full my-4 border border-[var(--border)]",
+      },
+    }),
+    InlineMathNode,
+    BlockMathNode,
+    Mermaid,
+  ];
+}
+
 export interface EditorExtensionOptions {
   onNavigatePage?: (id: string) => void;
   onMentionStateChange?: MentionHandlers["onStateChange"];
   onMentionRequestDate?: MentionHandlers["onRequestDate"];
   onMentionSelect?: MentionHandlers["onSelect"];
+  /** Opens the formula editor when an existing math node is clicked. */
+  onMathClick?: (node: PMNode, pos: number) => void;
 }
 
 export function getEditorExtensions({
@@ -552,6 +670,7 @@ export function getEditorExtensions({
   onMentionStateChange,
   onMentionRequestDate,
   onMentionSelect,
+  onMathClick,
 }: EditorExtensionOptions = {}) {
   return [
     StarterKit.configure({
@@ -610,6 +729,16 @@ export function getEditorExtensions({
       onRequestDate: onMentionRequestDate ?? (() => {}),
       onSelect: onMentionSelect ?? (() => {}),
     }),
+    InlineMathNode.configure({
+      katexOptions: { throwOnError: false },
+      onClick: onMathClick,
+    }),
+    BlockMathNode.configure({
+      katexOptions: { throwOnError: false },
+      onClick: onMathClick,
+    }),
+    Mermaid,
+    SyncedBlock,
     BlockMove,
     Table,
     TableRow,
