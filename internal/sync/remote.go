@@ -135,12 +135,22 @@ func (t ctxTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.base.RoundTrip(req.WithContext(ctx))
 	if err != nil {
 		cancel()
-		logger.Warn("http request failed",
-			"method", req.Method,
-			"url", logging.SafeURL(req.URL.String()),
-			"duration", time.Since(started),
-			"error", err,
-		)
+		// A canceled request is normally the app closing or the dev watcher
+		// restarting the backend, not a sync failure.
+		if errors.Is(err, context.Canceled) || t.ctx.Err() != nil {
+			logger.Debug("http request canceled",
+				"method", req.Method,
+				"url", logging.SafeURL(req.URL.String()),
+				"duration", time.Since(started),
+			)
+		} else {
+			logger.Warn("http request failed",
+				"method", req.Method,
+				"url", logging.SafeURL(req.URL.String()),
+				"duration", time.Since(started),
+				"error", err,
+			)
+		}
 		return nil, err
 	}
 	logger.Debug("http request",

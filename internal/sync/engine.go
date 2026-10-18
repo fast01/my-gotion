@@ -250,7 +250,7 @@ func (e *SyncEngine) logPass(cfg SyncConfig, out *outcome, err error, elapsed ti
 		logger.Debug("sync finished", args...)
 	case err == nil:
 		logger.Info("sync finished with changes", args...)
-	case errors.Is(err, errClosed):
+	case errors.Is(err, errClosed) || errors.Is(err, context.Canceled):
 		logger.Debug("sync aborted", append(args, "error", err)...)
 	default:
 		logger.Error("sync failed", append(args, "error", err)...)
