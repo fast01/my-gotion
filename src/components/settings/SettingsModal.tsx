@@ -68,7 +68,7 @@ const SECTIONS: {
   {
     id: "sync",
     label: "Sync",
-    blurb: "Back up this workspace to a WebDAV server.",
+    blurb: "Back up this workspace to a WebDAV server or a GitHub repository.",
     icon: Cloud,
   },
   {
@@ -104,12 +104,21 @@ const FONT_SIZE_OPTIONS: { value: EditorFontSize; label: string; px: string }[] 
 ];
 
 const EMPTY_CONFIG: SyncConfig = {
+  provider: "webdav",
   url: "",
   username: "",
   password: "",
   remotePath: "/mygotion",
   enabled: false,
+  githubToken: "",
+  githubOwner: "",
+  githubRepo: "",
+  githubBranch: "main",
+  githubApiUrl: "",
 };
+
+// The backend gate mirrored by the Test connection button: WebDAV needs a
+// URL, GitHub needs an owner, repository and token.
 
 const DIALOG_INPUT_CLASS =
   "w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-[13px] outline-none transition-colors focus:border-[var(--accent)]";
@@ -516,44 +525,131 @@ export function SettingsModal({ open, onClose, onWorkspaceSwitched }: SettingsMo
                   <div className="py-10 text-center text-[12px] text-[var(--muted)]">Loading…</div>
                 ) : (
                   <>
-                    <Field label="Server URL">
-                      <input
-                        type="text"
-                        value={syncForm.url}
-                        onChange={(event) => setSyncForm({ ...syncForm, url: event.target.value })}
-                        placeholder="https://dav.example.com/dav/"
+                    <Field label="Provider">
+                      <select
+                        value={syncForm.provider || "webdav"}
+                        onChange={(event) =>
+                          setSyncForm({
+                            ...syncForm,
+                            provider: event.target.value,
+                            githubBranch: syncForm.githubBranch || "main",
+                          })
+                        }
                         className={DIALOG_INPUT_CLASS}
-                      />
+                      >
+                        <option value="webdav">WebDAV</option>
+                        <option value="github">GitHub</option>
+                      </select>
                     </Field>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <Field label="Username">
-                        <input
-                          type="text"
-                          value={syncForm.username}
-                          onChange={(event) =>
-                            setSyncForm({ ...syncForm, username: event.target.value })
-                          }
-                          placeholder="you@example.com"
-                          autoComplete="username"
-                          className={DIALOG_INPUT_CLASS}
-                        />
-                      </Field>
-                      <Field label="App password">
-                        <input
-                          type="password"
-                          value={syncForm.password}
-                          onChange={(event) =>
-                            setSyncForm({ ...syncForm, password: event.target.value })
-                          }
-                          placeholder="••••••••"
-                          autoComplete="current-password"
-                          className={MONO_INPUT_CLASS}
-                        />
-                      </Field>
-                    </div>
+                    {syncForm.provider === "github" ? (
+                      <>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <Field label="Owner">
+                            <input
+                              type="text"
+                              value={syncForm.githubOwner ?? ""}
+                              onChange={(event) =>
+                                setSyncForm({ ...syncForm, githubOwner: event.target.value })
+                              }
+                              placeholder="octocat"
+                              autoComplete="username"
+                              className={DIALOG_INPUT_CLASS}
+                            />
+                          </Field>
+                          <Field label="Repository">
+                            <input
+                              type="text"
+                              value={syncForm.githubRepo ?? ""}
+                              onChange={(event) =>
+                                setSyncForm({ ...syncForm, githubRepo: event.target.value })
+                              }
+                              placeholder="mygotion-vault"
+                              className={DIALOG_INPUT_CLASS}
+                            />
+                          </Field>
+                        </div>
 
-                    <Field label="Remote folder">
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <Field label="Branch">
+                            <input
+                              type="text"
+                              value={syncForm.githubBranch ?? ""}
+                              onChange={(event) =>
+                                setSyncForm({ ...syncForm, githubBranch: event.target.value })
+                              }
+                              placeholder="main"
+                              className={MONO_INPUT_CLASS}
+                            />
+                          </Field>
+                          <Field label="Personal access token">
+                            <input
+                              type="password"
+                              value={syncForm.githubToken ?? ""}
+                              onChange={(event) =>
+                                setSyncForm({ ...syncForm, githubToken: event.target.value })
+                              }
+                              placeholder="ghp_…"
+                              autoComplete="current-password"
+                              className={MONO_INPUT_CLASS}
+                            />
+                          </Field>
+                        </div>
+
+                        <Field label="API URL (optional)">
+                          <input
+                            type="text"
+                            value={syncForm.githubApiUrl ?? ""}
+                            onChange={(event) =>
+                              setSyncForm({ ...syncForm, githubApiUrl: event.target.value })
+                            }
+                            placeholder="https://api.github.com"
+                            className={MONO_INPUT_CLASS}
+                          />
+                        </Field>
+                      </>
+                    ) : (
+                      <>
+                        <Field label="Server URL">
+                          <input
+                            type="text"
+                            value={syncForm.url}
+                            onChange={(event) => setSyncForm({ ...syncForm, url: event.target.value })}
+                            placeholder="https://dav.example.com/dav/"
+                            className={DIALOG_INPUT_CLASS}
+                          />
+                        </Field>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <Field label="Username">
+                            <input
+                              type="text"
+                              value={syncForm.username}
+                              onChange={(event) =>
+                                setSyncForm({ ...syncForm, username: event.target.value })
+                              }
+                              placeholder="you@example.com"
+                              autoComplete="username"
+                              className={DIALOG_INPUT_CLASS}
+                            />
+                          </Field>
+                          <Field label="App password">
+                            <input
+                              type="password"
+                              value={syncForm.password}
+                              onChange={(event) =>
+                                setSyncForm({ ...syncForm, password: event.target.value })
+                              }
+                              placeholder="••••••••"
+                              autoComplete="current-password"
+                              className={MONO_INPUT_CLASS}
+                            />
+                          </Field>
+                        </div>
+                      </>
+                    )}
+
+                    <Field label={syncForm.provider === "github" ? "Repository folder" : "Remote folder"}>
                       <input
                         type="text"
                         value={syncForm.remotePath}
@@ -626,7 +722,12 @@ export function SettingsModal({ open, onClose, onWorkspaceSwitched }: SettingsMo
                       <button
                         type="button"
                         onClick={runConnectionTest}
-                        disabled={testStatus?.loading || !syncForm.url}
+                        disabled={
+                          testStatus?.loading ||
+                          (syncForm.provider === "github"
+                            ? !(syncForm.githubOwner?.trim() && syncForm.githubRepo?.trim() && syncForm.githubToken?.trim())
+                            : !syncForm.url.trim())
+                        }
                         className={SECONDARY_BUTTON_CLASS}
                       >
                         Test connection
@@ -952,8 +1053,8 @@ export function SettingsModal({ open, onClose, onWorkspaceSwitched }: SettingsMo
                 </div>
                 <p className="text-[11px] leading-relaxed text-[var(--muted)]">
                   Pages are plain JSON files under <code className="font-mono">data/pages/</code> in the
-                  active workspace. When WebDAV sync is enabled those files are mirrored to the remote
-                  folder, so any other device pointed at the same folder sees the same pages.
+                  active workspace. When sync is enabled those files are mirrored to the WebDAV
+                  folder or GitHub repository, so any other device pointed at the same target sees them.
                 </p>
               </div>
             )}
