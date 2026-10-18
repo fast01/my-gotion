@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -582,6 +583,44 @@ func (s *WorkspaceService) UpdateDatabaseRowProperty(databaseID, rowID, title st
 
 	_ = DatabaseUpdated.Broadcast(databaseID)
 	return nil
+}
+
+// UpdateDatabaseRowOrder rewrites the position of one row inside its database.
+// Kanban columns keep their order as fractional sort orders on the row pages,
+// so a drop writes a single page file: the database file and the other rows are
+// left untouched and the index follows the page.
+func (s *WorkspaceService) UpdateDatabaseRowOrder(databaseID, rowID string, sortOrder float64) (*fs.PageDoc, error) {
+	if math.IsNaN(sortOrder) || math.IsInf(sortOrder, 0) {
+		return nil, fmt.Errorf("invalid sort order for row %s", rowID)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	doc, err := s.store.LoadPage(rowID)
+	if err != nil {
+		return nil, fmt.Errorf("row not found: %w", err)
+	}
+	if doc.DatabaseID != databaseID {
+		return nil, fmt.Errorf("row %s does not belong to database %s", rowID, databaseID)
+	}
+	if doc.TrashedAt != 0 {
+		return nil, fmt.Errorf("row %s is in the trash", rowID)
+	}
+
+	doc.SortOrder = sortOrder
+	doc.UpdatedAt = time.Now().UnixMilli()
+
+	if err := s.store.SavePage(doc); err != nil {
+		return nil, fmt.Errorf("failed to save row: %w", err)
+	}
+	s.touch()
+	if err := s.indexPage(doc); err != nil {
+		return nil, err
+	}
+
+	_ = DatabaseUpdated.Broadcast(databaseID)
+	return &doc, nil
 }
 
 // DeleteDatabaseRow deletes a row from the database and removes its page doc.

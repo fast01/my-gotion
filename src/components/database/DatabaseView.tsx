@@ -11,6 +11,7 @@ import {
   type OnChangeFn,
   type FilterFn,
   type ColumnDef as TanStackColumnDef,
+  type Table as TanStackTable,
 } from "@tanstack/react-table";
 import {
   Type,
@@ -41,6 +42,10 @@ import {
   type ViewType,
 } from "../../mygo";
 import { PropertyCell } from "./PropertyCell";
+import { KanbanView } from "./views/KanbanView";
+import { CalendarView } from "./views/CalendarView";
+import { GalleryView } from "./views/GalleryView";
+import { parseRowProperties } from "./views/viewUtils";
 import { useToast } from "../ui/Toast";
 import { ViewTabs } from "./ViewTabs";
 import {
@@ -92,21 +97,6 @@ const filterByViewValue: FilterFn<DatabaseRow> = (row, columnId, filterValue) =>
   if (!isTableFilterValue(filterValue)) return true;
   return matchesTableFilter(row.getValue(columnId), filterValue);
 };
-
-/** parseProps reads a row's property map, tolerating both the string and object shapes. */
-function parseProps(row: DatabaseRow): Record<string, unknown> {
-  try {
-    if (typeof row.properties === "string") {
-      return JSON.parse(row.properties) as Record<string, unknown>;
-    }
-    if (row.properties && typeof row.properties === "object") {
-      return row.properties as Record<string, unknown>;
-    }
-  } catch {
-    // A malformed row must not take the whole table down.
-  }
-  return {};
-}
 
 export function DatabaseView({
   database,
@@ -522,7 +512,7 @@ export function DatabaseView({
   }, [globalFilter, database.id]);
 
   const handleUpdateRowProperty = async (row: DatabaseRow, columnId: string, val: unknown) => {
-    const currentProps = { ...parseProps(row), [columnId]: val };
+    const currentProps = { ...parseRowProperties(row), [columnId]: val };
     await WorkspaceService.updateDatabaseRowProperty(database.id, row.id, row.title, currentProps);
     onRefresh();
   };
@@ -532,7 +522,7 @@ export function DatabaseView({
       database.id,
       row.id,
       newTitle,
-      parseProps(row),
+      parseRowProperties(row),
     );
     onRefresh();
   };
@@ -545,6 +535,55 @@ export function DatabaseView({
   const handleDeleteRow = async (rowId: string) => {
     await WorkspaceService.deleteDatabaseRow(database.id, rowId);
     onRefresh();
+  };
+
+  const handleUpdateViewConfig = (patch: Partial<SavedView>) => {
+    const current = viewsRef.current.find((view) => view.id === activeViewIdRef.current);
+    if (!current) return;
+    const next: SavedView = { ...current, ...patch };
+    commitViews(viewsRef.current.map((view) => (view.id === next.id ? next : view)));
+    void WorkspaceService.updateView(databaseRef.current.id, next)
+      .then((updated) => {
+        commitViews(viewsRef.current.map((view) => (view.id === updated.id ? updated : view)));
+        onRefreshRef.current();
+      })
+      .catch((err) => {
+        commitViews(
+          viewsRef.current.map((view) => (view.id === current.id && view === next ? current : view)),
+        );
+        toast.show("Could not update the view", { tone: "error", detail: String(err) });
+      });
+  };
+
+  const handleMoveRow = (row: DatabaseRow, columnId: string, value: unknown) => {
+    void WorkspaceService.updateDatabaseRowProperty(databaseRef.current.id, row.id, row.title, {
+      ...parseRowProperties(row),
+      [columnId]: value,
+    })
+      .then(() => onRefreshRef.current())
+      .catch((err) => {
+        toast.show("Could not move the record", { tone: "error", detail: String(err) });
+      });
+  };
+
+  const handleReorderRow = (rowId: string, sortOrder: number) => {
+    void WorkspaceService.updateDatabaseRowOrder(databaseRef.current.id, rowId, sortOrder)
+      .then(() => onRefreshRef.current())
+      .catch((err) => {
+        toast.show("Could not reorder the record", { tone: "error", detail: String(err) });
+      });
+  };
+
+  const handleCreateRowWithProperties = (properties: Record<string, unknown>) => {
+    void WorkspaceService.createDatabaseRow(
+      databaseRef.current.id,
+      "Untitled Record",
+      properties,
+    )
+      .then(() => onRefreshRef.current())
+      .catch((err) => {
+        toast.show("Could not create the record", { tone: "error", detail: String(err) });
+      });
   };
 
   const handleAddColumn = async () => {
@@ -733,7 +772,7 @@ export function DatabaseView({
           // Every column cycles ascending first, like Notion.
           sortDescFirst: false,
           accessorFn: (row) => {
-            const value = parseProps(row)[col.id];
+            const value = parseRowProperties(row)[col.id];
             return col.type === "checkbox" ? Boolean(value) : (value ?? "");
           },
           sortingFn: col.type === "number" ? "basic" : col.type === "checkbox" ? "basic" : "alphanumeric",
@@ -773,7 +812,7 @@ export function DatabaseView({
             return (
               <PropertyCell
                 column={col}
-                value={parseProps(r)[col.id]}
+                value={parseRowProperties(r)[col.id]}
                 onChange={(newVal) => void handleUpdateRowProperty(r, col.id, newVal)}
               />
             );
@@ -819,7 +858,7 @@ export function DatabaseView({
   });
 
   const activeFilters = columnFilters.filter((filter) => filterValueIsActive(filter.value)).length;
-  const headerGroup = table.getHeaderGroups()[0];
+  const viewRows = table.getRowModel().rows.map((row) => row.original);
 
   return (
     <div className="w-full">
@@ -1008,199 +1047,267 @@ export function DatabaseView({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--background)]">
-        <div className="overflow-x-auto">
-          <table className="w-full table-fixed border-collapse text-left text-[12.5px]">
-            <colgroup>
-              {table.getVisibleLeafColumns().map((column) => (
-                <col key={column.id} style={{ width: column.getSize() }} />
-              ))}
-            </colgroup>
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr
-                  key={headerGroup.id}
-                  className="border-b border-[var(--border)] bg-[var(--background-subtle)]"
-                >
-                  {headerGroup.headers.map((header) => {
-                    const canSort = header.column.getCanSort();
-                    const isSorted = header.column.getIsSorted();
-                    return (
-                      <th
-                        key={header.id}
-                        className="group/th relative border-r border-[var(--border)] px-2.5 py-2 font-normal last:border-r-0 select-none"
+      {activeView.type === "kanban" ? (
+        <KanbanView
+          view={activeNormalized.view}
+          rows={viewRows}
+          totalRowCount={rows.length}
+          columns={database.columns}
+          onOpenRow={onOpenRow}
+          onUpdateView={handleUpdateViewConfig}
+          onMoveRow={handleMoveRow}
+          onReorderRow={handleReorderRow}
+          onCreateRow={handleCreateRowWithProperties}
+        />
+      ) : activeView.type === "calendar" ? (
+        <CalendarView
+          view={activeNormalized.view}
+          rows={viewRows}
+          totalRowCount={rows.length}
+          columns={database.columns}
+          onOpenRow={onOpenRow}
+          onUpdateView={handleUpdateViewConfig}
+          onMoveRow={handleMoveRow}
+          onReorderRow={handleReorderRow}
+          onCreateRow={handleCreateRowWithProperties}
+        />
+      ) : activeView.type === "gallery" ? (
+        <GalleryView
+          view={activeNormalized.view}
+          rows={viewRows}
+          totalRowCount={rows.length}
+          columns={database.columns}
+          onOpenRow={onOpenRow}
+          onUpdateView={handleUpdateViewConfig}
+          onMoveRow={handleMoveRow}
+          onReorderRow={handleReorderRow}
+          onCreateRow={handleCreateRowWithProperties}
+        />
+      ) : (
+        <TableRenderer
+          table={table}
+          database={database}
+          filtersOpen={filtersOpen}
+          totalRowCount={rows.length}
+          onAddRow={handleAddRow}
+        />
+      )}
+    </div>
+  );
+}
+
+interface TableRendererProps {
+  table: TanStackTable<DatabaseRow>;
+  database: DatabaseDoc;
+  filtersOpen: boolean;
+  totalRowCount: number;
+  onAddRow: () => void;
+}
+
+/** TableRenderer keeps the original spreadsheet layout for table views. */
+function TableRenderer({
+  table,
+  database,
+  filtersOpen,
+  totalRowCount,
+  onAddRow,
+}: TableRendererProps) {
+  const headerGroup = table.getHeaderGroups()[0];
+  const columnCount = table.getAllLeafColumns().length;
+
+  return (
+    <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--background)]">
+      <div className="overflow-x-auto">
+        <table className="w-full table-fixed border-collapse text-left text-[12.5px]">
+          <colgroup>
+            {table.getVisibleLeafColumns().map((column) => (
+              <col key={column.id} style={{ width: column.getSize() }} />
+            ))}
+          </colgroup>
+          <thead>
+            {table.getHeaderGroups().map((headerGroupItem) => (
+              <tr
+                key={headerGroupItem.id}
+                className="border-b border-[var(--border)] bg-[var(--background-subtle)]"
+              >
+                {headerGroupItem.headers.map((header) => {
+                  const canSort = header.column.getCanSort();
+                  const isSorted = header.column.getIsSorted();
+                  return (
+                    <th
+                      key={header.id}
+                      className="group/th relative border-r border-[var(--border)] px-2.5 py-2 font-normal last:border-r-0 select-none"
+                    >
+                      <div
+                        onClick={header.column.getToggleSortingHandler()}
+                        className={`flex items-center justify-between gap-1.5 ${
+                          canSort
+                            ? "cursor-pointer text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
+                            : "text-[var(--muted)]"
+                        }`}
                       >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        {canSort && (
+                          <span className="shrink-0">
+                            {isSorted === "asc" ? (
+                              <ArrowUp className="h-3 w-3 text-[var(--accent)]" />
+                            ) : isSorted === "desc" ? (
+                              <ArrowDown className="h-3 w-3 text-[var(--accent)]" />
+                            ) : (
+                              <ArrowUpDown className="h-3 w-3 opacity-0 transition-opacity group-hover/th:opacity-40" />
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      {header.column.getCanResize() && (
                         <div
-                          onClick={header.column.getToggleSortingHandler()}
-                          className={`flex items-center justify-between gap-1.5 ${
-                            canSort
-                              ? "cursor-pointer text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
-                              : "text-[var(--muted)]"
+                          onMouseDown={header.getResizeHandler()}
+                          onTouchStart={header.getResizeHandler()}
+                          onClick={(event) => event.stopPropagation()}
+                          className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none select-none transition-colors ${
+                            header.column.getIsResizing()
+                              ? "bg-[var(--accent)]"
+                              : "bg-transparent hover:bg-[var(--accent)]/40"
                           }`}
+                        />
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            ))}
+            {filtersOpen && headerGroup && (
+              <tr className="border-b border-[var(--border)] bg-[var(--background)]">
+                {headerGroup.headers.map((header) => {
+                  const col = database.columns.find((c) => c.id === header.column.id);
+                  const filterValue = readTableFilterValue(header.column.getFilterValue(), col);
+                  const operator = filterValue?.operator ?? defaultFilterOperator(col);
+                  return (
+                    <th
+                      key={header.id}
+                      className="border-r border-[var(--border)] px-2 py-1.5 font-normal last:border-r-0"
+                    >
+                      {header.column.id === "actions" ? null : col?.type === "select" ? (
+                        <select
+                          value={filterValue?.value ?? ""}
+                          onChange={(event) =>
+                            header.column.setFilterValue(
+                              event.target.value === ""
+                                ? undefined
+                                : { operator: "equals", value: event.target.value },
+                            )
+                          }
+                          className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
                         >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                          {canSort && (
-                            <span className="shrink-0">
-                              {isSorted === "asc" ? (
-                                <ArrowUp className="h-3 w-3 text-[var(--accent)]" />
-                              ) : isSorted === "desc" ? (
-                                <ArrowDown className="h-3 w-3 text-[var(--accent)]" />
-                              ) : (
-                                <ArrowUpDown className="h-3 w-3 opacity-0 transition-opacity group-hover/th:opacity-40" />
-                              )}
+                          <option value="">Any</option>
+                          {(col.options ?? []).map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {option.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : col?.type === "checkbox" ? (
+                        <select
+                          value={filterValue?.value ?? ""}
+                          onChange={(event) =>
+                            header.column.setFilterValue(
+                              event.target.value === ""
+                                ? undefined
+                                : { operator: "equals", value: event.target.value },
+                            )
+                          }
+                          className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
+                        >
+                          <option value="">Any</option>
+                          <option value="true">Checked</option>
+                          <option value="false">Unchecked</option>
+                        </select>
+                      ) : operator === "is_empty" || operator === "is_not_empty" ? (
+                        <div className="flex items-center justify-between gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] text-[var(--foreground-soft)]">
+                          <span className="truncate">
+                            {operator === "is_empty" ? "Is empty" : "Is not empty"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => header.column.setFilterValue(undefined)}
+                            title="Clear condition"
+                            className="shrink-0 rounded-[2px] p-0.5 text-[var(--muted-faint)] transition-colors hover:text-[var(--foreground)]"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          {(operator === "gt" || operator === "lt") && (
+                            <span className="shrink-0 text-[10px] text-[var(--muted)]">
+                              {operator === "gt" ? ">" : "<"}
                             </span>
                           )}
-                        </div>
-                        {header.column.getCanResize() && (
-                          <div
-                            onMouseDown={header.getResizeHandler()}
-                            onTouchStart={header.getResizeHandler()}
-                            onClick={(event) => event.stopPropagation()}
-                            className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none select-none transition-colors ${
-                              header.column.getIsResizing()
-                                ? "bg-[var(--accent)]"
-                                : "bg-transparent hover:bg-[var(--accent)]/40"
-                            }`}
+                          <input
+                            type="text"
+                            value={filterValue?.value ?? ""}
+                            onChange={(event) =>
+                              header.column.setFilterValue({
+                                operator,
+                                value: event.target.value,
+                              })
+                            }
+                            placeholder="Filter…"
+                            className="w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] outline-none focus:border-[var(--accent)] placeholder:text-[var(--muted-faint)]"
                           />
-                        )}
-                      </th>
-                    );
-                  })}
-                </tr>
-              ))}
-              {filtersOpen && headerGroup && (
-                <tr className="border-b border-[var(--border)] bg-[var(--background)]">
-                  {headerGroup.headers.map((header) => {
-                    const col = database.columns.find((c) => c.id === header.column.id);
-                    const filterValue = readTableFilterValue(header.column.getFilterValue(), col);
-                    const operator = filterValue?.operator ?? defaultFilterOperator(col);
-                    return (
-                      <th
-                        key={header.id}
-                        className="border-r border-[var(--border)] px-2 py-1.5 font-normal last:border-r-0"
-                      >
-                        {header.column.id === "actions" ? null : col?.type === "select" ? (
-                          <select
-                            value={filterValue?.value ?? ""}
-                            onChange={(event) =>
-                              header.column.setFilterValue(
-                                event.target.value === ""
-                                  ? undefined
-                                  : { operator: "equals", value: event.target.value },
-                              )
-                            }
-                            className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
-                          >
-                            <option value="">Any</option>
-                            {(col.options ?? []).map((o) => (
-                              <option key={o.id} value={o.id}>
-                                {o.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : col?.type === "checkbox" ? (
-                          <select
-                            value={filterValue?.value ?? ""}
-                            onChange={(event) =>
-                              header.column.setFilterValue(
-                                event.target.value === ""
-                                  ? undefined
-                                  : { operator: "equals", value: event.target.value },
-                              )
-                            }
-                            className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
-                          >
-                            <option value="">Any</option>
-                            <option value="true">Checked</option>
-                            <option value="false">Unchecked</option>
-                          </select>
-                        ) : operator === "is_empty" || operator === "is_not_empty" ? (
-                          <div className="flex items-center justify-between gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] text-[var(--foreground-soft)]">
-                            <span className="truncate">
-                              {operator === "is_empty" ? "Is empty" : "Is not empty"}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => header.column.setFilterValue(undefined)}
-                              title="Clear condition"
-                              className="shrink-0 rounded-[2px] p-0.5 text-[var(--muted-faint)] transition-colors hover:text-[var(--foreground)]"
-                            >
-                              <X className="h-2.5 w-2.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            {(operator === "gt" || operator === "lt") && (
-                              <span className="shrink-0 text-[10px] text-[var(--muted)]">
-                                {operator === "gt" ? ">" : "<"}
-                              </span>
-                            )}
-                            <input
-                              type="text"
-                              value={filterValue?.value ?? ""}
-                              onChange={(event) =>
-                                header.column.setFilterValue({
-                                  operator,
-                                  value: event.target.value,
-                                })
-                              }
-                              placeholder="Filter…"
-                              className="w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] outline-none focus:border-[var(--accent)] placeholder:text-[var(--muted-faint)]"
-                            />
-                          </div>
-                        )}
-                      </th>
-                    );
-                  })}
-                </tr>
-              )}
-            </thead>
+                        </div>
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            )}
+          </thead>
 
-            <tbody>
-              {table.getRowModel().rows.length === 0 ? (
-                <tr>
-                  <td colSpan={columns.length} className="px-3 py-12 text-center">
-                    <div className="text-[12.5px] font-medium text-[var(--foreground-soft)]">
-                      {rows.length === 0 ? "No records yet" : "No records match"}
-                    </div>
-                    <div className="mt-1 text-[11.5px] text-[var(--muted)]">
-                      {rows.length === 0
-                        ? "Add your first row to start filling this table."
-                        : "Adjust the search or the filters above."}
-                    </div>
-                  </td>
+          <tbody>
+            {table.getRowModel().rows.length === 0 ? (
+              <tr>
+                <td colSpan={columnCount} className="px-3 py-12 text-center">
+                  <div className="text-[12.5px] font-medium text-[var(--foreground-soft)]">
+                    {totalRowCount === 0 ? "No records yet" : "No records match"}
+                  </div>
+                  <div className="mt-1 text-[11.5px] text-[var(--muted)]">
+                    {totalRowCount === 0
+                      ? "Add your first row to start filling this table."
+                      : "Adjust the search or the filters above."}
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              table.getRowModel().rows.map((row) => (
+                <tr
+                  key={row.id}
+                  className="group border-b border-[var(--border)] transition-colors last:border-b-0 hover:bg-[var(--background-subtle)]"
+                >
+                  {row.getVisibleCells().map((cell) => (
+                    <td
+                      key={cell.id}
+                      className="border-r border-[var(--border)] px-2.5 py-1 align-middle last:border-r-0"
+                    >
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
                 </tr>
-              ) : (
-                table.getRowModel().rows.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="group border-b border-[var(--border)] transition-colors last:border-b-0 hover:bg-[var(--background-subtle)]"
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className="border-r border-[var(--border)] px-2.5 py-1 align-middle last:border-r-0"
-                      >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
 
-        <div className="border-t border-[var(--border)]">
-          <button
-            type="button"
-            onClick={() => void handleAddRow()}
-            className="flex w-full items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--background-subtle)] hover:text-[var(--foreground)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>New record</span>
-          </button>
-        </div>
+      <div className="border-t border-[var(--border)]">
+        <button
+          type="button"
+          onClick={onAddRow}
+          className="flex w-full items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--background-subtle)] hover:text-[var(--foreground)]"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>New record</span>
+        </button>
       </div>
     </div>
   );

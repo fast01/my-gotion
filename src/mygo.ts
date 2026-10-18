@@ -401,6 +401,15 @@ export const WorkspaceService = {
   updateDatabaseColumns(id: string, columns: ColumnDef[]): Promise<void> {
     return call("WorkspaceService.UpdateDatabaseColumns", id, columns);
   },
+  /**
+   * UpdateDatabaseRowOrder rewrites the position of one row inside its database.
+   * Kanban columns keep their order as fractional sort orders on the row pages,
+   * so a drop writes a single page file: the database file and the other rows are
+   * left untouched and the index follows the page.
+   */
+  updateDatabaseRowOrder(databaseID: string, rowID: string, sortOrder: number): Promise<PageDoc | null> {
+    return call("WorkspaceService.UpdateDatabaseRowOrder", databaseID, rowID, sortOrder);
+  },
   /** UpdateDatabaseRowProperty updates properties on a row. */
   updateDatabaseRowProperty(databaseID: string, rowID: string, title: string, properties: unknown): Promise<void> {
     return call("WorkspaceService.UpdateDatabaseRowProperty", databaseID, rowID, title, properties);

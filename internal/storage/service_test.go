@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"my-gotion/internal/storage/fs"
 	syncpkg "my-gotion/internal/sync"
 )
 
@@ -243,5 +244,226 @@ func TestWorkspaceService(t *testing.T) {
 	syncStatus := svc.GetSyncStatus()
 	if syncStatus.State != syncpkg.StateSynced {
 		t.Errorf("expected initial sync status StateSynced, got %s", syncStatus.State)
+	}
+}
+
+// orderedRowIDs returns the row IDs in the order GetDatabaseRows reports them.
+func orderedRowIDs(rows []fs.DatabaseRow) []string {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids
+}
+
+func assertRowOrder(t *testing.T, got, want []string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("row order %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("row order %v, want %v", got, want)
+		}
+	}
+}
+
+func TestUpdateDatabaseRowOrderPersistsAcrossRestart(t *testing.T) {
+	root := t.TempDir()
+	svc := openWorkspace(t, root)
+
+	db, err := svc.CreateDatabase("Board")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha, err := svc.CreateDatabaseRow(db.ID, "Alpha", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, err := svc.CreateDatabaseRow(db.ID, "Beta", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gamma, err := svc.CreateDatabaseRow(db.ID, "Gamma", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Pin explicit positions so the assertion does not depend on clock
+	// resolution between creations.
+	for _, step := range []struct {
+		id    string
+		order float64
+	}{{alpha.ID, 10}, {beta.ID, 20}, {gamma.ID, 30}} {
+		if _, err := svc.UpdateDatabaseRowOrder(db.ID, step.id, step.order); err != nil {
+			t.Fatalf("UpdateDatabaseRowOrder(%s, %v) failed: %v", step.id, step.order, err)
+		}
+	}
+
+	moved, err := svc.UpdateDatabaseRowOrder(db.ID, gamma.ID, 5)
+	if err != nil {
+		t.Fatalf("moving Gamma failed: %v", err)
+	}
+	if moved.ID != gamma.ID || moved.SortOrder != 5 || moved.Title != "Gamma" {
+		t.Fatalf("unexpected moved row: %+v", moved)
+	}
+	assertRowOrder(t, orderedRowIDs(mustRows(t, svc, db.ID, "")), []string{gamma.ID, alpha.ID, beta.ID})
+
+	// The order lives in the row page, not the cache: wipe the cache and start
+	// the service again as a new process would.
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	removeCache(t, root)
+	svc = openWorkspace(t, root)
+
+	assertRowOrder(t, orderedRowIDs(mustRows(t, svc, db.ID, "")), []string{gamma.ID, alpha.ID, beta.ID})
+	page, err := svc.GetPage(gamma.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.SortOrder != 5 {
+		t.Errorf("expected Gamma to keep sort order 5, got %v", page.SortOrder)
+	}
+}
+
+func TestUpdateDatabaseRowOrderLeavesOtherRowsUntouched(t *testing.T) {
+	root := t.TempDir()
+	svc := openWorkspace(t, root)
+
+	db, err := svc.CreateDatabase("Board")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha, err := svc.CreateDatabaseRow(db.ID, "Alpha", json.RawMessage(`{"status":"opt-1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, err := svc.CreateDatabaseRow(db.ID, "Beta", json.RawMessage(`{"status":"opt-2"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.UpdateDatabaseRowOrder(db.ID, alpha.ID, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateDatabaseRowOrder(db.ID, beta.ID, 20); err != nil {
+		t.Fatal(err)
+	}
+
+	readFile := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	alphaPagePath := filepath.Join(root, "pages", alpha.ID+".json")
+	dbPath := filepath.Join(root, "databases", db.ID+".json")
+	alphaBefore := readFile(alphaPagePath)
+	dbBefore := readFile(dbPath)
+
+	if _, err := svc.UpdateDatabaseRowOrder(db.ID, beta.ID, 15); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readFile(alphaPagePath); !bytes.Equal(got, alphaBefore) {
+		t.Errorf("moving Beta rewrote Alpha's page file")
+	}
+	if got := readFile(dbPath); !bytes.Equal(got, dbBefore) {
+		t.Errorf("moving Beta rewrote the database file")
+	}
+
+	alphaRows := mustRows(t, svc, db.ID, "")
+	if len(alphaRows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(alphaRows))
+	}
+	if alphaRows[0].ID != alpha.ID || alphaRows[0].SortOrder != 10 || alphaRows[0].Title != "Alpha" {
+		t.Errorf("Alpha changed: %+v", alphaRows[0])
+	}
+	assertJSONEqual(t, alphaRows[0].Properties, `{"status":"opt-1"}`)
+	if alphaRows[1].ID != beta.ID || alphaRows[1].SortOrder != 15 {
+		t.Errorf("Beta was not moved: %+v", alphaRows[1])
+	}
+}
+
+func TestUpdateDatabaseRowOrderIsStableForEqualValues(t *testing.T) {
+	root := t.TempDir()
+	svc := openWorkspace(t, root)
+
+	db, err := svc.CreateDatabase("Board")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []fs.DatabaseRow
+	for _, title := range []string{"Alpha", "Beta", "Gamma"} {
+		row, err := svc.CreateDatabaseRow(db.ID, title, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.UpdateDatabaseRowOrder(db.ID, row.ID, 42); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+
+	// Give the rows distinct edit times: with equal sort orders the oldest edit
+	// comes first, whatever order the rows were written in.
+	for i, updatedAt := range []int64{3000, 1000, 2000} {
+		doc, err := svc.GetPage(rows[i].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc.UpdatedAt = updatedAt
+		if err := svc.store.SavePage(doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.RebuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{rows[1].ID, rows[2].ID, rows[0].ID}
+	first := orderedRowIDs(mustRows(t, svc, db.ID, ""))
+	assertRowOrder(t, first, want)
+	// Repeating the read must not reshuffle equal sort orders.
+	assertRowOrder(t, orderedRowIDs(mustRows(t, svc, db.ID, "")), want)
+}
+
+func TestUpdateDatabaseRowOrderValidatesRow(t *testing.T) {
+	root := t.TempDir()
+	svc := openWorkspace(t, root)
+
+	first, err := svc.CreateDatabase("First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.CreateDatabase("Second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := svc.CreateDatabaseRow(first.ID, "Alpha", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.UpdateDatabaseRowOrder(second.ID, row.ID, 1); err == nil {
+		t.Error("expected an error when the row belongs to another database")
+	}
+	if _, err := svc.UpdateDatabaseRowOrder(first.ID, "11111111-1111-4111-8111-111111111111", 1); err == nil {
+		t.Error("expected an error when the row does not exist")
+	}
+
+	doc, err := svc.GetPage(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.TrashedAt = 123
+	if err := svc.store.SavePage(doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateDatabaseRowOrder(first.ID, row.ID, 1); err == nil {
+		t.Error("expected an error when the row is in the trash")
 	}
 }

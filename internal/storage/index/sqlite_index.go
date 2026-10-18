@@ -503,7 +503,9 @@ func (idx *SQLiteIndex) AllDatabaseRows() ([]fs.DatabaseRow, error) {
 
 // GetDatabaseRows returns all rows for a given database, sorted optionally by a column.
 func (idx *SQLiteIndex) GetDatabaseRows(databaseID string, sortCol string, sortAsc bool) ([]fs.DatabaseRow, error) {
-	orderBy := "sort_order ASC, created_at ASC"
+	// Equal sort orders keep a stable order: the most recently edited row goes
+	// last, and the ID breaks the remaining ties so repeated reads agree.
+	orderBy := "sort_order ASC, updated_at ASC, id ASC"
 	if sortCol == "title" {
 		dir := "ASC"
 		if !sortAsc {
