@@ -36,6 +36,7 @@ type githubFS struct {
 	owner  string
 	repo   string
 	branch string
+	root   string
 	token  string
 
 	treeLoaded bool
@@ -78,6 +79,7 @@ func newGitHubFS(ctx context.Context, cfg SyncConfig, base http.RoundTripper) (*
 		owner:  owner,
 		repo:   repo,
 		branch: cfg.GitHubBranchName(),
+		root:   githubPath(normalizeRemoteRoot(cfg.RemotePath)),
 		token:  strings.TrimSpace(cfg.GitHubToken),
 	}, nil
 }
@@ -202,18 +204,31 @@ func statusOf(err error) int {
 }
 
 func (g *githubFS) connect() error {
-	if _, _, err := g.do(http.MethodGet, g.endpoint("repos", g.owner, g.repo), nil, nil, ""); err != nil {
+	repoData, _, err := g.do(http.MethodGet, g.endpoint("repos", g.owner, g.repo), nil, nil, "")
+	if err != nil {
 		return asRemote(err)
 	}
-	if _, err := g.headRef(); err == nil {
-		return nil
-	} else if statusOf(err) != http.StatusNotFound {
-		return asRemote(err)
+	var repo struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := json.Unmarshal(repoData, &repo); err != nil {
+		return asRemote(fmt.Errorf("decode github repository: %w", err))
+	}
+	defaultBranch := strings.TrimSpace(repo.DefaultBranch)
+	if defaultBranch == "" {
+		defaultBranch = "main"
 	}
 
-	// The branch is missing. An empty repository gets an orphan initial
-	// commit so the first sync has somewhere to write; a non-empty one is a
-	// configuration mistake and must not silently create a parallel history.
+	_, refErr := g.headRef()
+	if refErr == nil {
+		return nil
+	}
+	// GitHub answers a missing ref with 404, but an empty repository with 409
+	// "Git Repository is empty." on the same endpoint.
+	if code := statusOf(refErr); code != http.StatusNotFound && code != http.StatusConflict {
+		return asRemote(refErr)
+	}
+
 	refs, err := g.listBranches()
 	if err != nil {
 		return asRemote(err)
@@ -224,11 +239,13 @@ func (g *githubFS) connect() error {
 			Message: fmt.Sprintf("branch %q not found in %s/%s; set an existing branch", g.branch, g.owner, g.repo),
 		})
 	}
-	return asRemote(g.initBranch())
+	return asRemote(g.initRepository(defaultBranch))
 }
 
-func (g *githubFS) headRef() (string, error) {
-	data, _, err := g.do(http.MethodGet, g.endpoint("repos", g.owner, g.repo, "git", "ref", "heads", g.branch), nil, nil, "")
+func (g *githubFS) headRef() (string, error) { return g.refSHA(g.branch) }
+
+func (g *githubFS) refSHA(branch string) (string, error) {
+	data, _, err := g.do(http.MethodGet, g.endpoint("repos", g.owner, g.repo, "git", "ref", "heads", branch), nil, nil, "")
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +258,7 @@ func (g *githubFS) headRef() (string, error) {
 		return "", fmt.Errorf("decode github ref: %w", err)
 	}
 	if ref.Object.SHA == "" {
-		return "", fmt.Errorf("github ref heads/%s has no commit", g.branch)
+		return "", fmt.Errorf("github ref heads/%s has no commit", branch)
 	}
 	return ref.Object.SHA, nil
 }
@@ -267,39 +284,57 @@ func (g *githubFS) listBranches() ([]string, error) {
 	return names, nil
 }
 
-func (g *githubFS) initBranch() error {
-	treeData, _, err := g.do(http.MethodPost, g.endpoint("repos", g.owner, g.repo, "git", "trees"), nil, map[string]any{"tree": []any{}}, "")
-	if err != nil {
-		return err
-	}
-	var tree struct {
-		SHA string `json:"sha"`
-	}
-	if err := json.Unmarshal(treeData, &tree); err != nil {
-		return fmt.Errorf("decode github tree: %w", err)
-	}
-
-	commitData, _, err := g.do(http.MethodPost, g.endpoint("repos", g.owner, g.repo, "git", "commits"), nil, map[string]any{
-		"message": "mygotion: initialize sync branch",
-		"tree":    tree.SHA,
-		"parents": []string{},
+// initRepository creates the first commit through the Contents API: GitHub
+// refuses to create references while a repository has no branches, so the
+// Git Data API cannot bootstrap an empty repository.
+func (g *githubFS) initRepository(defaultBranch string) error {
+	initPath := path.Join(g.root, ".mygotion-init")
+	data, _, err := g.do(http.MethodPut, g.endpoint("repos", g.owner, g.repo, "contents", initPath), nil, map[string]any{
+		"message": "mygotion: initialize repository",
+		"content": base64.StdEncoding.EncodeToString([]byte("Initialized by MyGotion sync.\n")),
 	}, "")
 	if err != nil {
+		// Another device may have initialized the repository concurrently.
+		if code := statusOf(err); code == http.StatusConflict || code == http.StatusUnprocessableEntity {
+			if g.branch == defaultBranch {
+				if _, headErr := g.headRef(); headErr == nil {
+					return nil
+				}
+			} else if sha, headErr := g.refSHA(defaultBranch); headErr == nil {
+				return g.createBranchRef(sha)
+			}
+		}
 		return err
 	}
-	var commit struct {
-		SHA string `json:"sha"`
-	}
-	if err := json.Unmarshal(commitData, &commit); err != nil {
-		return fmt.Errorf("decode github commit: %w", err)
-	}
 
-	_, _, err = g.do(http.MethodPost, g.endpoint("repos", g.owner, g.repo, "git", "refs"), nil, map[string]any{
+	var result struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		return fmt.Errorf("decode github contents: %w", err)
+	}
+	sha := result.Commit.SHA
+	if sha == "" {
+		sha, err = g.refSHA(defaultBranch)
+		if err != nil {
+			return fmt.Errorf("github initialized the repository but returned no commit: %w", err)
+		}
+	}
+	if g.branch == defaultBranch {
+		return nil
+	}
+	return g.createBranchRef(sha)
+}
+
+func (g *githubFS) createBranchRef(sha string) error {
+	_, _, err := g.do(http.MethodPost, g.endpoint("repos", g.owner, g.repo, "git", "refs"), nil, map[string]any{
 		"ref": "refs/heads/" + g.branch,
-		"sha": commit.SHA,
+		"sha": sha,
 	}, "")
 	if err != nil {
-		// Another device may have created the branch concurrently.
+		// A concurrent create is success as long as the ref exists now.
 		if _, headErr := g.headRef(); headErr == nil {
 			return nil
 		}

@@ -27,17 +27,25 @@ type githubServer struct {
 	srv   *httptest.Server
 	token string
 
-	mu        sync.Mutex
-	files     map[string][]byte // repository-relative path -> content
-	head      string            // commit sha of the only branch
-	seq       int
-	truncated bool
-	requests  []string
+	mu            sync.Mutex
+	files         map[string][]byte // repository-relative path -> content
+	head          string            // commit sha shared by all branches
+	refs          map[string]bool   // branch names that exist
+	defaultBranch string
+	seq           int
+	truncated     bool
+	requests      []string
 }
 
 func newGitHubServer(t *testing.T) *githubServer {
 	t.Helper()
-	s := &githubServer{t: t, token: "test-token", files: make(map[string][]byte)}
+	s := &githubServer{
+		t:             t,
+		token:         "test-token",
+		files:         make(map[string][]byte),
+		refs:          map[string]bool{"main": true},
+		defaultBranch: "main",
+	}
 	s.head = s.bump()
 
 	mux := http.NewServeMux()
@@ -46,9 +54,7 @@ func newGitHubServer(t *testing.T) *githubServer {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/git/refs/heads", s.handleRefs)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/git/refs", s.handleCreateRef)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.handleCommit)
-	mux.HandleFunc("POST /repos/{owner}/{repo}/git/commits", s.handleCreateCommit)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/git/trees/{sha}", s.handleTree)
-	mux.HandleFunc("POST /repos/{owner}/{repo}/git/trees", s.handleCreateTree)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/contents/{path...}", s.handleGetContents)
 	mux.HandleFunc("PUT /repos/{owner}/{repo}/contents/{path...}", s.handlePutContents)
 	mux.HandleFunc("DELETE /repos/{owner}/{repo}/contents/{path...}", s.handleDeleteContents)
@@ -80,6 +86,15 @@ func (s *githubServer) writeFile(p, content string) {
 	defer s.mu.Unlock()
 	s.files[p] = []byte(content)
 	s.head = s.bump()
+}
+
+// empty makes the fake look like a freshly created repository: no branches and
+// no commits, which GitHub answers with 409 on ref endpoints.
+func (s *githubServer) empty() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.head = ""
+	s.refs = map[string]bool{}
 }
 
 func (s *githubServer) file(p string) (string, bool) {
@@ -120,31 +135,6 @@ func (s *githubServer) handleRepo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *githubServer) handleRef(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.head == "" || r.PathValue("branch") != "main" {
-		writeGitHubJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
-		return
-	}
-	writeGitHubJSON(w, http.StatusOK, map[string]any{
-		"ref":    "refs/heads/main",
-		"object": map[string]string{"sha": s.head, "type": "commit"},
-	})
-}
-
-func (s *githubServer) handleRefs(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.head == "" {
-		writeGitHubJSON(w, http.StatusOK, []any{})
-		return
-	}
-	writeGitHubJSON(w, http.StatusOK, []any{
-		map[string]any{"ref": "refs/heads/main", "object": map[string]string{"sha": s.head}},
-	})
-}
-
 func (s *githubServer) handleCreateRef(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Ref string `json:"ref"`
@@ -157,12 +147,54 @@ func (s *githubServer) handleCreateRef(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.head == "" {
-		s.head = body.SHA
+		writeGitHubJSON(w, http.StatusConflict, map[string]string{"message": "Git Repository is empty."})
+		return
 	}
+	s.refs[strings.TrimPrefix(body.Ref, "refs/heads/")] = true
 	writeGitHubJSON(w, http.StatusCreated, map[string]any{
 		"ref":    body.Ref,
 		"object": map[string]string{"sha": s.head},
 	})
+}
+
+func (s *githubServer) handleRef(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.head == "" {
+		writeGitHubJSON(w, http.StatusConflict, map[string]string{"message": "Git Repository is empty."})
+		return
+	}
+	branch := r.PathValue("branch")
+	if !s.refs[branch] {
+		writeGitHubJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeGitHubJSON(w, http.StatusOK, map[string]any{
+		"ref":    "refs/heads/" + branch,
+		"object": map[string]string{"sha": s.head, "type": "commit"},
+	})
+}
+
+func (s *githubServer) handleRefs(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.head == "" {
+		writeGitHubJSON(w, http.StatusConflict, map[string]string{"message": "Git Repository is empty."})
+		return
+	}
+	names := make([]string, 0, len(s.refs))
+	for name := range s.refs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	refs := make([]any, 0, len(names))
+	for _, name := range names {
+		refs = append(refs, map[string]any{
+			"ref":    "refs/heads/" + name,
+			"object": map[string]string{"sha": s.head},
+		})
+	}
+	writeGitHubJSON(w, http.StatusOK, refs)
 }
 
 func (s *githubServer) handleCommit(w http.ResponseWriter, r *http.Request) {
@@ -172,30 +204,6 @@ func (s *githubServer) handleCommit(w http.ResponseWriter, r *http.Request) {
 		"sha":  r.PathValue("sha"),
 		"tree": map[string]string{"sha": fmt.Sprintf("%040x", s.seq)},
 	})
-}
-
-func (s *githubServer) handleCreateCommit(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Tree    string   `json:"tree"`
-		Parents []string `json:"parents"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeGitHubJSON(w, http.StatusBadRequest, map[string]string{"message": err.Error()})
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.head = s.bump()
-	writeGitHubJSON(w, http.StatusCreated, map[string]any{
-		"sha":  s.head,
-		"tree": map[string]string{"sha": body.Tree},
-	})
-}
-
-func (s *githubServer) handleCreateTree(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	writeGitHubJSON(w, http.StatusCreated, map[string]string{"sha": fmt.Sprintf("%040x", s.seq)})
 }
 
 func (s *githubServer) handleTree(w http.ResponseWriter, r *http.Request) {
@@ -311,14 +319,19 @@ func (s *githubServer) handlePutContents(w http.ResponseWriter, r *http.Request)
 		writeGitHubJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "sha provided for a missing file"})
 		return
 	}
+	first := s.head == ""
 	s.files[p] = data
 	s.head = s.bump()
+	if first {
+		s.refs[s.defaultBranch] = true
+	}
 	status := http.StatusOK
 	if !exists {
 		status = http.StatusCreated
 	}
 	writeGitHubJSON(w, status, map[string]any{
 		"content": map[string]any{"sha": blobSHA(data), "size": len(data)},
+		"commit":  map[string]string{"sha": s.head},
 	})
 }
 
@@ -566,9 +579,7 @@ func TestGitHubWriteRejectsStaleVersion(t *testing.T) {
 
 func TestGitHubEmptyRepoInitializesBranch(t *testing.T) {
 	gh := newGitHubServer(t)
-	gh.mu.Lock()
-	gh.head = ""
-	gh.mu.Unlock()
+	gh.empty()
 
 	ws := newWorkspace(t)
 	fs := ws.githubAdapter(gh)
@@ -576,10 +587,55 @@ func TestGitHubEmptyRepoInitializesBranch(t *testing.T) {
 		t.Fatalf("connect to an empty repo: %v", err)
 	}
 	gh.mu.Lock()
-	head := gh.head
+	head, mainRef := gh.head, gh.refs["main"]
 	gh.mu.Unlock()
-	if head == "" {
-		t.Error("connect should create an initial commit on an empty repository")
+	if head == "" || !mainRef {
+		t.Fatalf("connect should initialize the default branch (head=%q, ref=%v)", head, mainRef)
+	}
+	if _, ok := gh.file("mygotion/.mygotion-init"); !ok {
+		t.Error("initialization should create the marker file through the Contents API")
+	}
+
+	// The first real sync must write into that freshly created branch.
+	content := `{"title":"first"}`
+	ws.write("pages/"+pageA+".json", content)
+	e := ws.githubEngine(gh)
+	if err := e.SyncNow(); err != nil {
+		t.Fatalf("first sync into an empty repo: %v", err)
+	}
+	if got, ok := gh.file("mygotion/pages/" + pageA + ".json"); !ok || got != content {
+		t.Errorf("uploaded page = %q, %v, want %q", got, ok, content)
+	}
+}
+
+func TestGitHubEmptyRepoCreatesConfiguredBranch(t *testing.T) {
+	gh := newGitHubServer(t)
+	gh.empty()
+
+	cfg := SyncConfig{
+		Provider:     ProviderGitHub,
+		GitHubOwner:  "acme",
+		GitHubRepo:   "vault",
+		GitHubBranch: "vault",
+		GitHubToken:  gh.token,
+		GitHubAPIURL: gh.url(),
+		RemotePath:   "/mygotion",
+	}
+	fs, err := newGitHubFS(context.Background(), cfg, http.DefaultTransport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.connect(); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	gh.mu.Lock()
+	created := gh.refs["vault"]
+	gh.mu.Unlock()
+	if !created {
+		t.Fatal("connect should create the configured branch after initializing the default branch")
+	}
+	if err := fs.connect(); err != nil {
+		t.Errorf("a second connect should find the branch: %v", err)
 	}
 }
 
