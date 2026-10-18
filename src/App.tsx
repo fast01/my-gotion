@@ -13,7 +13,7 @@ import { Editor } from "./components/editor/Editor";
 import { QuickSearchModal } from "./components/search/QuickSearchModal";
 import { DatabaseView } from "./components/database/DatabaseView";
 import { RowDetailPage } from "./components/database/RowDetailPage";
-import { SyncSettingsModal } from "./components/sync/SyncSettingsModal";
+import { SettingsModal } from "./components/settings/SettingsModal";
 import { useWorkspaceMutations } from "./hooks/useWorkspace";
 import { Backlinks } from "./components/Backlinks";
 import { useToast } from "./components/ui/Toast";
@@ -401,7 +401,11 @@ export function App() {
       </div>
 
       <QuickSearchModal open={searchOpen} onOpenChange={setSearchOpen} onSelectResult={openResult} />
-      <SyncSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onWorkspaceSwitched={handleWorkspaceSwitched}
+      />
       <ExportDialog
         open={exportKind !== null}
         initialKind={exportKind ?? "workspace-zip"}

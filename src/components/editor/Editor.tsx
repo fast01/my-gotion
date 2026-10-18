@@ -30,6 +30,7 @@ import { WorkspaceService, events } from "../../mygo";
 import { useToast } from "../ui/Toast";
 import { useAutoSave } from "../../hooks/useAutoSave";
 import { Check, Loader2, AlertCircle, X, Star } from "lucide-react";
+import { useEditorPrefs } from "../../lib/editorPrefs";
 import "./editor.css";
 
 interface EditorProps {
@@ -230,6 +231,14 @@ export function Editor({
     editor.commands.setContent(parsedInitialContent);
     ensureHeadingIds(editor);
   }, [pageId, editor, parsedInitialContent]);
+
+  // Spell check is a user preference: toggle it on the live DOM without
+  // rebuilding the editor (that would drop selection and undo history).
+  const { spellcheck } = useEditorPrefs();
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dom.setAttribute("spellcheck", spellcheck ? "true" : "false");
+  }, [editor, spellcheck]);
 
   const { saveStatus } = useAutoSave(pageId, editor);
   const saveStatusRef = useRef(saveStatus);

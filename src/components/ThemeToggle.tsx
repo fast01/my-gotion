@@ -1,7 +1,5 @@
-import React, { useEffect } from "react";
 import { Sun, Moon, Laptop } from "lucide-react";
-
-export type ThemeMode = "light" | "dark" | "system";
+import { useTheme, type ThemeMode } from "../lib/theme";
 
 const ORDER: ThemeMode[] = ["light", "dark", "system"];
 
@@ -12,29 +10,7 @@ const LABEL: Record<ThemeMode, string> = {
 };
 
 export function ThemeToggle() {
-  const [theme, setTheme] = React.useState<ThemeMode>(() => {
-    return (localStorage.getItem("mygotion_theme") as ThemeMode) || "system";
-  });
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-
-    const applyTheme = (t: ThemeMode) => {
-      const isDark = t === "dark" || (t === "system" && media.matches);
-      root.classList.toggle("dark", isDark);
-    };
-
-    applyTheme(theme);
-    localStorage.setItem("mygotion_theme", theme);
-
-    const onMediaChange = () => {
-      if (theme === "system") applyTheme("system");
-    };
-
-    media.addEventListener("change", onMediaChange);
-    return () => media.removeEventListener("change", onMediaChange);
-  }, [theme]);
+  const [theme, setTheme] = useTheme();
 
   const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : Laptop;
   const next: ThemeMode = ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length] ?? "system";

@@ -754,7 +754,7 @@ export function Sidebar({
             type="button"
             onClick={onOpenSettings}
             className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
-            title="Sync & workspace settings"
+            title="Settings"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
