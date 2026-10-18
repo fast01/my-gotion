@@ -49,9 +49,9 @@ func workspaceRegistryPath() (string, error) {
 	return filepath.Join(dir, "mygotion", "workspaces.json"), nil
 }
 
-// userDataDir resolves the platform's per-user data directory. Go has no
+// UserDataDir resolves the platform's per-user data directory. Go has no
 // os.UserDataDir, so the documented XDG/Apple/Windows locations are used.
-func userDataDir() (string, error) {
+func UserDataDir() (string, error) {
 	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
 		return dir, nil
 	}
@@ -76,7 +76,7 @@ func userDataDir() (string, error) {
 
 // workspaceDataRoot is where newly created workspaces live.
 func workspaceDataRoot() (string, error) {
-	dir, err := userDataDir()
+	dir, err := UserDataDir()
 	if err != nil {
 		return "", err
 	}
@@ -271,6 +271,7 @@ func (s *WorkspaceService) CreateWorkspace(name string) (WorkspaceInfo, error) {
 	if err := writeWorkspaceRegistry(path, reg); err != nil {
 		return WorkspaceInfo{}, err
 	}
+	logger.Info("workspace created", "id", id, "name", name, "path", dir)
 	return workspaceInfo(entry, reg.ActiveID), nil
 }
 
@@ -301,6 +302,7 @@ func (s *WorkspaceService) RenameWorkspace(id, name string) (WorkspaceInfo, erro
 	if err := writeWorkspaceRegistry(path, reg); err != nil {
 		return WorkspaceInfo{}, err
 	}
+	logger.Info("workspace renamed", "id", id, "name", name)
 	return workspaceInfo(reg.Items[position], reg.ActiveID), nil
 }
 
@@ -329,6 +331,7 @@ func (s *WorkspaceService) SwitchWorkspace(id string) error {
 	if err != nil {
 		return fmt.Errorf("failed to resolve workspace %s: %w", id, err)
 	}
+	logger.Info("switching workspace", "id", target.ID, "path", targetPath)
 
 	s.stateMu.Lock()
 	closed := s.closed
@@ -390,6 +393,7 @@ func (s *WorkspaceService) SwitchWorkspace(id string) error {
 	}
 
 	s.startSync()
+	logger.Info("workspace switched", "id", target.ID, "path", targetPath)
 	_ = WorkspaceSwitched.Broadcast(target.ID)
 	return nil
 }
@@ -407,6 +411,7 @@ func (s *WorkspaceService) restoreWorkspace(baseDir, dbPath string) error {
 		return err
 	}
 	s.startSync()
+	logger.Info("workspace restored", "root", baseDir, "db", dbPath)
 	return nil
 }
 

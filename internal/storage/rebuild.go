@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"time"
 
 	"my-gotion/internal/storage/fs"
 )
@@ -40,11 +40,13 @@ func (s *WorkspaceService) hydrate() error {
 func (s *WorkspaceService) RebuildIndex() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
+	started := time.Now()
 	databaseIDs, err := s.rebuildIndex()
 	if err != nil {
+		logger.Error("index rebuild failed", "error", err, "duration", time.Since(started))
 		return err
 	}
+	logger.Info("index rebuilt", "databases", len(databaseIDs), "duration", time.Since(started))
 
 	_ = TreeUpdated.Broadcast(true)
 	for _, id := range databaseIDs {
@@ -111,7 +113,7 @@ func (s *WorkspaceService) migrateRowsToDisk() error {
 			}
 		case err != nil:
 			// Rewriting a damaged file would destroy what is left of it.
-			log.Printf("storage: row %s keeps no properties, its page is unreadable: %v", row.ID, err)
+			logger.Warn("row keeps no properties, its page is unreadable", "row", row.ID, "error", err)
 			continue
 		}
 
@@ -123,7 +125,7 @@ func (s *WorkspaceService) migrateRowsToDisk() error {
 		if len(doc.Properties) == 0 {
 			props, err := fs.NormalizeProperties(row.Properties)
 			if err != nil {
-				log.Printf("storage: row %s had unreadable properties, starting empty: %v", row.ID, err)
+				logger.Warn("row had unreadable properties, starting empty", "row", row.ID, "error", err)
 				props = json.RawMessage("{}")
 			}
 			doc.Properties = props

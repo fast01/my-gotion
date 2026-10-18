@@ -105,6 +105,7 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 
 	// The engine calls back into the service after pulling, so it starts last.
 	svc.startSync()
+	logger.Info("workspace ready", "root", res.baseDir, "db", dbPath)
 
 	return svc, nil
 }

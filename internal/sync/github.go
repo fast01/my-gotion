@@ -315,6 +315,11 @@ func (g *githubFS) initRepository(defaultBranch string) error {
 	if err := json.Unmarshal(data, &result); err != nil {
 		return fmt.Errorf("decode github contents: %w", err)
 	}
+	logger.Info("initialized empty GitHub repository",
+		"repo", g.owner+"/"+g.repo,
+		"default_branch", defaultBranch,
+		"branch", g.branch,
+	)
 	sha := result.Commit.SHA
 	if sha == "" {
 		sha, err = g.refSHA(defaultBranch)

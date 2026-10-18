@@ -66,6 +66,23 @@ export interface ExportOptions {
 
 export type FilterOperator = string;
 
+/** LogEntry is one webview log record forwarded through the bridge. */
+export interface LogEntry {
+  level: string;
+  scope: string;
+  message: string;
+  fields?: Record<string, string>;
+}
+
+/** LogInfo describes the active log sink for the settings panel. */
+export interface LogInfo {
+  dir: string;
+  path: string;
+  level: string;
+  format: string;
+  levels: string[];
+}
+
 /**
  * MarkdownFile is one Markdown document read by the frontend and imported as a
  * new page.
@@ -217,6 +234,25 @@ export const AppService = {
   },
   ping(): Promise<string> {
     return call("AppService.Ping");
+  },
+} as const;
+
+/**
+ * LogService exposes the logger to the webview: level control, the file path,
+ * a way to open the folder, and forwarding for browser-side errors.
+ */
+export const LogService = {
+  info(): Promise<LogInfo> {
+    return call("LogService.Info");
+  },
+  openFolder(): Promise<void> {
+    return call("LogService.OpenFolder");
+  },
+  setLevel(level: string): Promise<void> {
+    return call("LogService.SetLevel", level);
+  },
+  write(entry: LogEntry): Promise<void> {
+    return call("LogService.Write", entry);
   },
 } as const;
 

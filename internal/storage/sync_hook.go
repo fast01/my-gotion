@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"log"
 	"strings"
 )
 
@@ -29,7 +28,7 @@ func (s *WorkspaceService) startSync() {
 // call touch: pulled files are already on the server.
 func (s *WorkspaceService) onSyncPulled(changed []string) {
 	if err := s.RebuildIndex(); err != nil {
-		log.Printf("storage: index rebuild after sync failed: %v", err)
+		logger.Warn("index rebuild after sync failed", "error", err)
 		return
 	}
 	for _, rel := range changed {

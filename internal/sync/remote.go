@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/studio-b12/gowebdav"
 	"io"
 	"net"
 	"net/http"
@@ -13,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/studio-b12/gowebdav"
+	"my-gotion/internal/logging"
 )
 
 const (
@@ -130,11 +131,24 @@ type ctxTransport struct {
 
 func (t ctxTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(t.ctx, requestTimeout)
+	started := time.Now()
 	resp, err := t.base.RoundTrip(req.WithContext(ctx))
 	if err != nil {
 		cancel()
+		logger.Warn("http request failed",
+			"method", req.Method,
+			"url", logging.SafeURL(req.URL.String()),
+			"duration", time.Since(started),
+			"error", err,
+		)
 		return nil, err
 	}
+	logger.Debug("http request",
+		"method", req.Method,
+		"url", logging.SafeURL(req.URL.String()),
+		"status", resp.StatusCode,
+		"duration", time.Since(started),
+	)
 	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
 	return resp, nil
 }

@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"my-gotion/internal/logging"
 )
 
 // SyncState defines the sync engine operational status.
@@ -189,6 +192,7 @@ func (e *SyncEngine) TestConnection(cfg SyncConfig) (time.Duration, error) {
 	if err := validateConfig(cfg); err != nil {
 		return 0, err
 	}
+
 	// A settings-panel probe must answer quickly; sync runs keep the longer
 	// transfer timeout.
 	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
@@ -200,12 +204,57 @@ func (e *SyncEngine) TestConnection(cfg SyncConfig) (time.Duration, error) {
 
 	start := time.Now()
 	if err := remote.connect(); err != nil {
+		logger.Warn("connection test failed",
+			"provider", providerLabel(cfg),
+			"remote", remoteLogTarget(cfg),
+			"error", err,
+		)
 		return 0, fmt.Errorf("failed to connect: %s", describeError(err))
 	}
 	// WebDAV needs its folder created up front; GitHub has no directories.
 	_ = remote.mkdirAll(normalizeRemoteRoot(cfg.RemotePath))
 
-	return time.Since(start), nil
+	elapsed := time.Since(start)
+	logger.Debug("connection test succeeded",
+		"provider", providerLabel(cfg),
+		"remote", remoteLogTarget(cfg),
+		"latency", elapsed,
+	)
+	return elapsed, nil
+}
+
+// remoteLogTarget names the sync destination without credentials or query
+// strings, so it is safe to write to the log.
+func remoteLogTarget(cfg SyncConfig) string {
+	if cfg.ProviderKind() == ProviderGitHub {
+		return cfg.GitHubOwner + "/" + cfg.GitHubRepo + "@" + cfg.GitHubBranchName()
+	}
+	return logging.SafeURL(cfg.URL)
+}
+
+func (e *SyncEngine) logPass(cfg SyncConfig, out *outcome, err error, elapsed time.Duration) {
+	status := e.GetStatus()
+	changes := len(out.pulled) + len(out.removed) + len(out.conflicts) + out.held
+	args := []any{
+		"provider", providerLabel(cfg),
+		"remote", remoteLogTarget(cfg),
+		"state", status.State,
+		"pulled", len(out.pulled),
+		"removed", len(out.removed),
+		"conflicts", len(out.conflicts),
+		"held", out.held,
+		"duration", elapsed,
+	}
+	switch {
+	case err == nil && changes == 0:
+		logger.Debug("sync finished", args...)
+	case err == nil:
+		logger.Info("sync finished with changes", args...)
+	case errors.Is(err, errClosed):
+		logger.Debug("sync aborted", append(args, "error", err)...)
+	default:
+		logger.Error("sync failed", append(args, "error", err)...)
+	}
 }
 
 // Start runs one sync right away and then one every minute, for as long as sync
@@ -309,6 +358,7 @@ func (e *SyncEngine) debouncedSync() {
 func (e *SyncEngine) safeSync() {
 	defer func() {
 		if r := recover(); r != nil {
+			logger.Error("sync panic", "panic", r, "stack", string(debug.Stack()))
 			e.setStatus(StateError, fmt.Sprintf("Sync crashed: %v", r))
 		}
 	}()
@@ -348,6 +398,14 @@ func (e *SyncEngine) SyncNow() error {
 		return errClosed
 	}
 
+	started := time.Now()
+	cfg, _ := e.configStore.Load()
+	logger.Debug("sync pass started",
+		"provider", providerLabel(cfg),
+		"remote", remoteLogTarget(cfg),
+		"root", normalizeRemoteRoot(cfg.RemotePath),
+	)
+
 	var out outcome
 	err := e.attempts(&out)
 	if err == nil {
@@ -360,7 +418,9 @@ func (e *SyncEngine) SyncNow() error {
 	if e.ctx.Err() == nil {
 		e.notify(&out)
 	}
-	return e.report(err, &out)
+	reportErr := e.report(err, &out)
+	e.logPass(cfg, &out, err, time.Since(started))
+	return reportErr
 }
 
 // attempts runs syncOnce until it succeeds, fails for good, or runs out of retries.
@@ -380,6 +440,12 @@ func (e *SyncEngine) attempts(out *outcome) error {
 		}
 
 		delay := e.retryDelays[attempt]
+		logger.Warn("sync retry",
+			"attempt", attempt+1,
+			"of", len(e.retryDelays),
+			"delay", delay,
+			"error", err,
+		)
 		e.setStatus(StateOffline, fmt.Sprintf("%s unreachable, retrying in %s (%d/%d): %s",
 			providerLabel(cfg), delay, attempt+1, len(e.retryDelays), describeError(err)))
 		if !e.pause(delay) {

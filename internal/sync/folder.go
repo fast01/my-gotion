@@ -419,6 +419,7 @@ func (r *run) put(j fileJob, c *localContent) error {
 		return asRemote(fmt.Errorf("%s not found right after upload", j.remotePath))
 	}
 	r.meta.set(j.key, metaFrom(c, cur))
+	logger.Debug("uploaded file", "file", j.key, "bytes", len(c.data))
 	return nil
 }
 
@@ -504,6 +505,7 @@ func (r *run) takeRemote(j fileJob, data []byte, hash, replaceable string) error
 	m.setRemote(*j.remote)
 	r.meta.set(j.key, m)
 	r.out.pulled = append(r.out.pulled, j.key)
+	logger.Debug("pulled file", "file", j.key, "bytes", len(data))
 	return nil
 }
 
@@ -534,6 +536,7 @@ func (r *run) keepConflictCopy(j fileJob, data []byte) error {
 	if err := writeFileAtomic(p, data, 0o644); err != nil {
 		return err
 	}
+	logger.Warn("kept conflict copy", "file", name, "key", j.key, "device", r.e.deviceName)
 	r.out.conflicts = append(r.out.conflicts, name)
 	return nil
 }
@@ -612,6 +615,7 @@ func (r *run) localMissing(j fileJob) error {
 	if err := r.remote.moveToTrash(j.remotePath, r.remoteRoot, remoteTrashDir); err != nil {
 		return err
 	}
+	logger.Debug("moved remote file to trash", "file", j.key)
 	r.meta.drop(j.key)
 	return nil
 }
@@ -631,6 +635,7 @@ func (r *run) remoteMissing(j fileJob) error {
 	if err := moveLocalToTrash(r.e.baseDir, j.key, j.localPath); err != nil {
 		return err
 	}
+	logger.Debug("moved local file to trash", "file", j.key)
 	r.meta.drop(j.key)
 	r.out.removed = append(r.out.removed, j.key)
 	return nil
