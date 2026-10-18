@@ -4,10 +4,10 @@ milestone: v1.1
 milestone_name: 能力补齐
 status: Awaiting next milestone
 stopped_at: Milestone v1.1 complete — awaiting next milestone
-last_updated: "2026-10-18T13:20:00.000Z"
+last_updated: "2026-10-18T14:02:49.146Z"
 last_activity: 2026-10-18
-last_activity_desc: Quick task 261018-sxm: empty GitHub repository initialization fixed
-state_head: daf2de638e7e53fb66583dae5d18434094aaef0a
+last_activity_desc: "Quick task 261018-u5y: structured rotating logs with UI controls"
+state_head: b6aa377463bc33882f7d6a93990f2d701e3f99ad
 progress:
   total_phases: 6
   completed_phases: 6
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-10-17)
 Phase: Milestone v1.1 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-10-18 — Completed quick task 261018-sxm: GitHub 同步后端适配器
+Last activity: 2026-10-18 — Completed quick task 261018-u5y: 结构化滚动日志
 
 ## Performance Metrics
 
@@ -90,6 +90,7 @@ None yet.
 | 261018-r9q | 添加完整设置面板 | 2026-10-18 | 9657ebb | [261018-r9q-settings-panel](./quick/261018-r9q-settings-panel/) |
 | 261018-s3z | 界面字体设计优化（magpie image 5 次迭代） | 2026-10-18 | dd78ded | [261018-s3z-typography](./quick/261018-s3z-typography/) |
 | 261018-sxm | GitHub 同步后端适配器（Contents/Trees API）、设置面板 provider 选择与测试 | 2026-10-18 | 6ea4029 | [261018-sxm-add-a-github-sync-provider-adapter-conte](./quick/261018-sxm-add-a-github-sync-provider-adapter-conte/) |
+| 261018-u5y | 结构化滚动日志：后端与前端统一记录、日志级别、设置面板 | 2026-10-18 | b6aa377 | [261018-u5y-add-structured-rotating-file-logging-wit](./quick/261018-u5y-add-structured-rotating-file-logging-wit/) |
 
 ## Deferred Items
 
