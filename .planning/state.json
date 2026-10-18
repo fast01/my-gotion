@@ -1,32 +1,37 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.1",
+  "milestone": "v1.1 — 能力补齐",
   "phases": [
     {
-      "number": "1",
-      "name": "桌面骨架与方案4存储底座",
-      "status": "complete"
+      "number": "6",
+      "name": "数据便携与备份",
+      "status": "pending"
     },
     {
-      "number": "2",
-      "name": "Block 块级富文本编辑引擎",
-      "status": "complete"
+      "number": "7",
+      "name": "数据库保存视图与视图管理",
+      "status": "pending"
     },
     {
-      "number": "3",
-      "name": "工作区组织、本地资产与全文检索",
-      "status": "complete"
+      "number": "8",
+      "name": "进阶数据库视图渲染",
+      "status": "pending"
     },
     {
-      "number": "4",
-      "name": "V1 简易多维表格数据库",
-      "status": "complete"
+      "number": "9",
+      "name": "编辑器进阶块 — Schema 守卫与轻量节点",
+      "status": "pending"
     },
     {
-      "number": "5",
-      "name": "WebDAV 增量同步与冲突隔离",
-      "status": "complete"
+      "number": "10",
+      "name": "编辑器进阶块 — 重型与同步块",
+      "status": "pending"
+    },
+    {
+      "number": "11",
+      "name": "组织效率与多工作区",
+      "status": "pending"
     }
   ],
   "next": {
@@ -34,5 +39,5 @@
     "label": "Discuss the first phase",
     "reason": "Project initialized — plan your first phase"
   },
-  "updated_at": "2026-10-17T13:58:04.520Z"
+  "updated_at": "2026-10-18T00:27:55.088Z"
 }
