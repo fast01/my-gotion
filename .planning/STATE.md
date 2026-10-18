@@ -4,10 +4,10 @@ milestone: v1.1
 milestone_name: 能力补齐
 status: Awaiting next milestone
 stopped_at: Milestone v1.1 complete — awaiting next milestone
-last_updated: "2026-10-18T12:15:57.985Z"
+last_updated: "2026-10-18T13:06:30.000Z"
 last_activity: 2026-10-18
-last_activity_desc: Milestone v1.1 completed and archived
-state_head: dd78ded841207498bf527408e757bc7206d7db3a
+last_activity_desc: Completed quick task 261018-sxm: GitHub 同步后端适配器
+state_head: c2bc4ba45b064ce8543441dc1b1efe2b6e116a6a
 progress:
   total_phases: 6
   completed_phases: 6
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-10-17)
 Phase: Milestone v1.1 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-10-18 — Completed quick task 261018-s3z: 界面字体设计优化
+Last activity: 2026-10-18 — Completed quick task 261018-sxm: GitHub 同步后端适配器
 
 ## Performance Metrics
 
@@ -89,6 +89,7 @@ None yet.
 |---|-------------|------|--------|-----------|
 | 261018-r9q | 添加完整设置面板 | 2026-10-18 | 9657ebb | [261018-r9q-settings-panel](./quick/261018-r9q-settings-panel/) |
 | 261018-s3z | 界面字体设计优化（magpie image 5 次迭代） | 2026-10-18 | dd78ded | [261018-s3z-typography](./quick/261018-s3z-typography/) |
+| 261018-sxm | GitHub 同步后端适配器（Contents/Trees API）、设置面板 provider 选择与测试 | 2026-10-18 | 6ea4029 | [261018-sxm-add-a-github-sync-provider-adapter-conte](./quick/261018-sxm-add-a-github-sync-provider-adapter-conte/) |
 
 ## Deferred Items
 
