@@ -28,7 +28,10 @@ WebDAV.
   recursive tree per pass. Blob SHA is the ETag, so change detection compares
   content. Stale writes are rejected (409), primary rate-limit 403s become
   retryable 429s, oversized files fail loudly, and deletes are copied into
-  `.trash/` before the source is removed.
+  `.trash/` before the source is removed. An empty repository is initialized
+  with one Contents API PUT (`<folder>/.mygotion-init`), because GitHub returns
+  409 on ref endpoints and refuses to create references while there are no
+  branches; a configured non-default branch is then created from that commit.
 - `internal/sync/meta.go` — sync baselines include the provider (and GitHub
   host/owner/repo/branch), so switching targets never reuses stale history.
 - `internal/sync/engine.go` — auto-sync and the debounce gate use
@@ -45,11 +48,11 @@ its required fields.
 
 ## Verification
 
-- `go test ./...` — 166 passed in 7 packages, including 10 new GitHub tests
+- `go test ./...` — 167 passed in 7 packages, including 11 new GitHub tests
   against an in-process fake REST API: round-trip upload/pull, delete-to-trash,
-  conflict copy, stale-write rejection, empty-repo branch creation, tree
-  truncation refusal, rate-limit classification, oversized file rejection and
-  connection test.
+  conflict copy, stale-write rejection, empty-repo initialization (default and
+  configured branch), tree truncation refusal, rate-limit classification,
+  oversized file rejection and connection test.
 - `go vet ./...` — clean.
 - `bun run typecheck` and `bun run build:web` — pass.
 - UI smoke: the real React app was rendered in Chromium against a stub bridge;
