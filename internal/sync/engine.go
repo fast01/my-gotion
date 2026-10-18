@@ -67,10 +67,11 @@ type SyncEngine struct {
 	syncMu sync.Mutex // serializes sync runs; guards meta
 	meta   *syncMeta
 
-	lifeMu        sync.Mutex // guards debounceTimer, started, closed
+	lifeMu        sync.Mutex // guards debounceTimer, started, closed, paused
 	debounceTimer *time.Timer
 	started       bool
 	closed        bool
+	paused        bool
 	ctx           context.Context // canceled by Close; aborts transfers and retry pauses
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup // background goroutines
@@ -223,6 +224,40 @@ func (e *SyncEngine) Start() {
 	go e.pollLoop()
 }
 
+// Pause stops synchronization until Resume, waiting for a run in flight to
+// unwind first. Background polls block on the run lock while paused, so nothing
+// reads or writes the data directories during a restore. Every Pause must be
+// paired with a Resume.
+func (e *SyncEngine) Pause() {
+	e.lifeMu.Lock()
+	if e.closed || e.paused {
+		e.lifeMu.Unlock()
+		return
+	}
+	e.paused = true
+	if e.debounceTimer != nil {
+		e.debounceTimer.Stop()
+		e.debounceTimer = nil
+	}
+	e.lifeMu.Unlock()
+
+	// Taking the run lock waits for a direct SyncNow or a background run.
+	e.syncMu.Lock()
+}
+
+// Resume lets synchronization continue after Pause. It releases the run lock
+// even if the engine was closed while paused, so Close cannot deadlock.
+func (e *SyncEngine) Resume() {
+	e.lifeMu.Lock()
+	if !e.paused {
+		e.lifeMu.Unlock()
+		return
+	}
+	e.paused = false
+	e.lifeMu.Unlock()
+	e.syncMu.Unlock()
+}
+
 func (e *SyncEngine) pollLoop() {
 	defer e.wg.Done()
 	e.safeSync()
@@ -248,7 +283,7 @@ func (e *SyncEngine) TriggerDebouncedSync() {
 
 	e.lifeMu.Lock()
 	defer e.lifeMu.Unlock()
-	if e.closed {
+	if e.closed || e.paused {
 		return
 	}
 	if e.debounceTimer != nil {
@@ -259,7 +294,7 @@ func (e *SyncEngine) TriggerDebouncedSync() {
 
 func (e *SyncEngine) debouncedSync() {
 	e.lifeMu.Lock()
-	if e.closed {
+	if e.closed || e.paused {
 		e.lifeMu.Unlock()
 		return
 	}

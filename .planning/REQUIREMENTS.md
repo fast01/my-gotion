@@ -77,13 +77,13 @@ Which phases cover which requirements. Populated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| PORT-01 | Phase 6 | Pending |
-| PORT-02 | Phase 6 | Pending |
-| PORT-03 | Phase 6 | Pending |
-| PORT-04 | Phase 6 | Pending |
-| PORT-05 | Phase 6 | Pending |
-| PORT-06 | Phase 6 | Pending |
-| PORT-07 | Phase 6 | Pending |
+| PORT-01 | Phase 6 | Complete |
+| PORT-02 | Phase 6 | Complete |
+| PORT-03 | Phase 6 | Complete |
+| PORT-04 | Phase 6 | Complete |
+| PORT-05 | Phase 6 | Complete |
+| PORT-06 | Phase 6 | Complete |
+| PORT-07 | Phase 6 | Complete |
 | DATA-07 | Phase 7 | Pending |
 | DATA-08 | Phase 8 | Pending |
 | DATA-09 | Phase 8 | Pending |

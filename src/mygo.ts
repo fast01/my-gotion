@@ -32,6 +32,33 @@ export interface DatabaseRow {
   updatedAt: number;
 }
 
+/** ExportOptions selects what to export and where. */
+export interface ExportOptions {
+  /** Kind is one of page-markdown, page-html, subtree-zip, workspace-zip. */
+  kind: string;
+  /**
+   * PageID is the exported page (and, for page-html and subtree-zip, its
+   * subtree). It is ignored for workspace-zip.
+   */
+  pageId: string;
+  /**
+   * DestDir is an absolute destination directory. Empty picks a timestamped
+   * folder under the user's Downloads/MyGotion.
+   */
+  destDir: string;
+  /** InlineAssets embeds images as data URIs in the standalone HTML export. */
+  inlineAssets: boolean;
+}
+
+/**
+ * MarkdownFile is one Markdown document read by the frontend and imported as a
+ * new page.
+ */
+export interface MarkdownFile {
+  name: string;
+  content: string;
+}
+
 export interface PageDoc {
   id: string;
   parentId?: string;
@@ -95,6 +122,22 @@ export interface SystemInfo {
   goVersion: string;
 }
 
+/**
+ * TaskProgress is the payload of the task_progress event and the record kept
+ * by ListRecentTasks.
+ */
+export interface TaskProgress {
+  id: string;
+  kind: string;
+  status: string;
+  percent: number;
+  message: string;
+  dest?: string;
+  error?: string;
+  startedAt: number;
+  finishedAt?: number;
+}
+
 // ---- Services ----
 
 /** AppService handles application-level metadata and health checks. */
@@ -109,6 +152,10 @@ export const AppService = {
 
 /** WorkspaceService is exposed to the frontend via mygo.Bind. */
 export const WorkspaceService = {
+  /** CancelTask asks a running task to stop at the next safe point. */
+  cancelTask(id: string): Promise<void> {
+    return call("WorkspaceService.CancelTask", id);
+  },
   /** Close closes the underlying resources. */
   close(): Promise<void> {
     return call("WorkspaceService.Close");
@@ -189,9 +236,21 @@ export const WorkspaceService = {
   getSyncStatus(): Promise<SyncStatus> {
     return call("WorkspaceService.GetSyncStatus");
   },
+  /**
+   * ImportMarkdown creates one new page per Markdown file under parentID (or at
+   * the workspace root when parentID is empty). Every page and block gets fresh
+   * IDs; the frontmatter of an exported page is ignored.
+   */
+  importMarkdown(parentID: string, files: MarkdownFile[]): Promise<PageDoc[]> {
+    return call("WorkspaceService.ImportMarkdown", parentID, files);
+  },
   /** ListDatabases returns all databases. */
   listDatabases(): Promise<DatabaseDoc[]> {
     return call("WorkspaceService.ListDatabases");
+  },
+  /** ListRecentTasks returns the most recent tasks, newest first. */
+  listRecentTasks(): Promise<TaskProgress[]> {
+    return call("WorkspaceService.ListRecentTasks");
   },
   /**
    * ListTrash returns the roots of the trash, most recently deleted first. The
@@ -224,6 +283,14 @@ export const WorkspaceService = {
     return call("WorkspaceService.RenamePage", id, newTitle);
   },
   /**
+   * RestoreBackup restores a backup synchronously. The UI uses StartRestore so
+   * the window stays responsive; this entry point is for scripted restores and
+   * tests. Progress is broadcast the same way.
+   */
+  restoreBackup(zipPath: string): Promise<void> {
+    return call("WorkspaceService.RestoreBackup", zipPath);
+  },
+  /**
    * RestorePage takes a page out of the trash. If its parent is gone or trashed
    * itself, the page returns to the top level so it is visible again.
    */
@@ -244,6 +311,28 @@ export const WorkspaceService = {
    */
   searchPages(query: string): Promise<SearchResult[]> {
     return call("WorkspaceService.SearchPages", query);
+  },
+  /**
+   * StartBackup writes a whole-workspace backup in the background. The
+   * destination directory must be outside the synced data root.
+   */
+  startBackup(destDir: string): Promise<string> {
+    return call("WorkspaceService.StartBackup", destDir);
+  },
+  /**
+   * StartExport starts a Markdown, HTML or ZIP export in the background and
+   * returns the task ID. Progress arrives through the task_progress event.
+   */
+  startExport(opts: ExportOptions): Promise<string> {
+    return call("WorkspaceService.StartExport", opts);
+  },
+  /**
+   * StartRestore replaces the workspace from a backup archive in the
+   * background. Sync is paused, the index rebuilt, and the tree refreshed before
+   * the task completes.
+   */
+  startRestore(zipPath: string): Promise<string> {
+    return call("WorkspaceService.StartRestore", zipPath);
   },
   /** TestSyncConnection checks WebDAV credentials and returns latency in milliseconds. */
   testSyncConnection(cfg: SyncConfig): Promise<number> {
@@ -278,6 +367,11 @@ export const WorkspaceService = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /**
+   * TaskProgressEvent is broadcast whenever an export, backup or restore task
+   * changes state.
+   */
+  taskProgress: event<TaskProgress>("task_progress"),
   /** TreeUpdated event broadcast when page hierarchy or titles change. */
   treeUpdated: event<boolean>("tree_updated"),
   /** PageUpdated event broadcast when a specific page content changes. */

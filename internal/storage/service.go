@@ -36,6 +36,16 @@ type WorkspaceService struct {
 	// rebuilds, so a rebuild can never drop a page created while it was reading.
 	mu gosync.Mutex
 
+	// ioMu serialises long-running workspace reads (export, backup) against a
+	// restore, which replaces the data directories.
+	ioMu gosync.RWMutex
+
+	// baseDir is the absolute workspace root. Exports and backups use it to
+	// resolve data paths and to keep archives out of the synced tree.
+	baseDir string
+	tasks   *taskRegistry
+	taskWG  gosync.WaitGroup
+
 	store           *fs.PageStore
 	index           *index.SQLiteIndex
 	assetStore      *fs.AssetStore
@@ -46,6 +56,10 @@ type WorkspaceService struct {
 }
 
 func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
+	absBaseDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve workspace directory: %w", err)
+	}
 	store, err := fs.NewPageStore(filepath.Join(baseDir, "pages"))
 	if err != nil {
 		return nil, fmt.Errorf("failed to init page store: %w", err)
@@ -84,6 +98,8 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 	})
 
 	svc := &WorkspaceService{
+		baseDir:         absBaseDir,
+		tasks:           newTaskRegistry(),
 		store:           store,
 		index:           idx,
 		assetStore:      assetStore,
@@ -107,6 +123,9 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 
 // Close closes the underlying resources.
 func (s *WorkspaceService) Close() error {
+	// Stop background exports first: they read the stores and the index.
+	s.tasks.cancelAll()
+	s.taskWG.Wait()
 	// Stop sync first: a run in flight calls back into the service.
 	s.syncEngine.Close()
 	_ = s.assetServer.Close()

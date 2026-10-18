@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   WorkspaceService,
@@ -17,7 +17,22 @@ import { SyncSettingsModal } from "./components/sync/SyncSettingsModal";
 import { useWorkspaceMutations } from "./hooks/useWorkspace";
 import { Backlinks } from "./components/Backlinks";
 import { useToast } from "./components/ui/Toast";
-import { Search, ChevronRight, FileText, Table2, Plus, Sparkles } from "lucide-react";
+import {
+  Search,
+  ChevronRight,
+  FileText,
+  Table2,
+  Plus,
+  Sparkles,
+  MoreHorizontal,
+  FileDown,
+  FileCode2,
+  FileArchive,
+  Package,
+  Upload,
+} from "lucide-react";
+import { ExportDialog, type ExportKind } from "./components/portability/ExportDialog";
+import { ImportDialog } from "./components/portability/ImportDialog";
 
 type View =
   | { kind: "empty" }
@@ -31,7 +46,8 @@ export function App() {
   const [view, setView] = useState<View>({ kind: "empty" });
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-
+  const [exportKind, setExportKind] = useState<ExportKind | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const { renamePage, createPage } = useWorkspaceMutations();
@@ -147,6 +163,20 @@ export function App() {
     },
   });
 
+  const handleImported = useCallback(
+    (created: PageDoc[]) => {
+      void queryClient.invalidateQueries({ queryKey: ["pageTree"] });
+      void queryClient.invalidateQueries({ queryKey: ["trash"] });
+      if (created[0]) setView({ kind: "page", pageId: created[0].id });
+    },
+    [queryClient],
+  );
+
+  const handleWorkspaceRestored = useCallback(() => {
+    setView({ kind: "empty" });
+    void queryClient.invalidateQueries();
+  }, [queryClient]);
+
   const breadcrumb =
     view.kind === "page"
       ? activePage?.title || "Untitled"
@@ -163,6 +193,7 @@ export function App() {
         onSelectDatabase={openDatabase}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
+        onWorkspaceRestored={handleWorkspaceRestored}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -184,18 +215,25 @@ export function App() {
             )}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="flex shrink-0 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] py-[6px] pl-2.5 pr-1.5 text-[13px] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
-            title={`Search everything (${MOD_KEY}+K)`}
-          >
-            <Search className="h-4 w-4" />
-            <span>Search</span>
-            <kbd className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background-subtle)] px-1.5 py-px font-mono text-[11px] text-[var(--muted)]">
-              {MOD_KEY}K
-            </kbd>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="flex shrink-0 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--background)] py-[6px] pl-2.5 pr-1.5 text-[13px] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+              title={`Search everything (${MOD_KEY}+K)`}
+            >
+              <Search className="h-4 w-4" />
+              <span>Search</span>
+              <kbd className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background-subtle)] px-1.5 py-px font-mono text-[11px] text-[var(--muted)]">
+                {MOD_KEY}K
+              </kbd>
+            </button>
+            <ActionsMenu
+              canExportPage={Boolean(pageId)}
+              onExport={setExportKind}
+              onImport={() => setImportOpen(true)}
+            />
+          </div>
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto">
@@ -282,6 +320,20 @@ export function App() {
 
       <QuickSearchModal open={searchOpen} onOpenChange={setSearchOpen} onSelectResult={openResult} />
       <SyncSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ExportDialog
+        open={exportKind !== null}
+        initialKind={exportKind ?? "workspace-zip"}
+        pageId={pageId}
+        pageTitle={activePage?.title || "Untitled"}
+        onClose={() => setExportKind(null)}
+      />
+      <ImportDialog
+        open={importOpen}
+        parentId={pageId}
+        parentTitle={activePage?.title || ""}
+        onClose={() => setImportOpen(false)}
+        onImported={handleImported}
+      />
     </div>
   );
 }
@@ -396,6 +448,119 @@ function ActionRow({
         </kbd>
       )}
       <ChevronRight className="h-4 w-4 shrink-0 text-[var(--muted-faint)]" />
+    </button>
+  );
+}
+
+function ActionsMenu({
+  canExportPage,
+  onExport,
+  onImport,
+}: {
+  canExportPage: boolean;
+  onExport: (kind: ExportKind) => void;
+  onImport: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const choose = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Page and workspace actions"
+        className="flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-md)] border border-[var(--border)] text-[var(--muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--elevated)] p-1 shadow-[var(--shadow-lg)]"
+        >
+          <MenuItem
+            icon={<FileDown className="h-3.5 w-3.5" />}
+            label="Export page as Markdown"
+            disabled={!canExportPage}
+            onSelect={() => choose(() => onExport("page-markdown"))}
+          />
+          <MenuItem
+            icon={<FileCode2 className="h-3.5 w-3.5" />}
+            label="Export page as HTML"
+            disabled={!canExportPage}
+            onSelect={() => choose(() => onExport("page-html"))}
+          />
+          <MenuItem
+            icon={<FileArchive className="h-3.5 w-3.5" />}
+            label="Export page and subpages as ZIP"
+            disabled={!canExportPage}
+            onSelect={() => choose(() => onExport("subtree-zip"))}
+          />
+          <div className="my-1 h-px bg-[var(--border)]" />
+          <MenuItem
+            icon={<Package className="h-3.5 w-3.5" />}
+            label="Export workspace as ZIP"
+            onSelect={() => choose(() => onExport("workspace-zip"))}
+          />
+          <MenuItem
+            icon={<Upload className="h-3.5 w-3.5" />}
+            label="Import Markdown…"
+            onSelect={() => choose(onImport)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({
+  icon,
+  label,
+  disabled = false,
+  onSelect,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onSelect}
+      className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[12px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+    >
+      <span className="shrink-0 text-[var(--muted)]">{icon}</span>
+      <span className="truncate">{label}</span>
     </button>
   );
 }

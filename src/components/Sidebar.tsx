@@ -15,6 +15,9 @@ import {
   Database,
   Copy,
   RotateCcw,
+  MoreHorizontal,
+  HardDriveDownload,
+  ArchiveRestore,
 } from "lucide-react";
 import {
   WorkspaceService,
@@ -27,6 +30,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "./ThemeToggle";
 import { SyncStatusBadge } from "./sync/SyncStatusBadge";
 import { useToast } from "./ui/Toast";
+import { BackupDialog } from "./portability/BackupDialog";
+import { RestoreDialog } from "./portability/RestoreDialog";
 
 interface SidebarProps {
   selectedPageId: string | null;
@@ -35,6 +40,7 @@ interface SidebarProps {
   onSelectDatabase?: (id: string) => void;
   onOpenSettings?: () => void;
   onOpenSearch?: () => void;
+  onWorkspaceRestored?: () => void;
 }
 
 export function Sidebar({
@@ -44,6 +50,7 @@ export function Sidebar({
   onSelectDatabase,
   onOpenSettings,
   onOpenSearch,
+  onWorkspaceRestored,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [filter, setFilter] = useState("");
@@ -53,6 +60,10 @@ export function Sidebar({
   const [renamingDb, setRenamingDb] = useState<string | null>(null);
   const [dbTitle, setDbTitle] = useState("");
   const [confirmingDb, setConfirmingDb] = useState<string | null>(null);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const toast = useToast();
 
   const queryClient = useQueryClient();
@@ -149,6 +160,24 @@ export function Sidebar({
     };
   }, [queryClient]);
 
+  useEffect(() => {
+    if (!workspaceMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (workspaceMenuRef.current && !workspaceMenuRef.current.contains(event.target as Node)) {
+        setWorkspaceMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setWorkspaceMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [workspaceMenuOpen]);
+
   const query = filter.trim().toLowerCase();
   const visiblePages = useMemo(() => {
     if (!query) return pageTree;
@@ -218,6 +247,7 @@ export function Sidebar({
   }
 
   return (
+    <>
     <aside className="flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar-bg)] select-none">
       {/* Workspace header */}
       <div className="flex items-center gap-2 px-3 py-2.5">
@@ -230,7 +260,7 @@ export function Sidebar({
           </div>
           <div className="truncate text-[10.5px] leading-tight text-[var(--muted)]">Local workspace</div>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="relative flex items-center gap-0.5" ref={workspaceMenuRef}>
           <button
             type="button"
             onClick={() => rebuildIndex.mutate()}
@@ -242,12 +272,57 @@ export function Sidebar({
           </button>
           <button
             type="button"
-            onClick={() => setCollapsed(true)}
+            onClick={() => setWorkspaceMenuOpen((value) => !value)}
+            aria-haspopup="menu"
+            aria-expanded={workspaceMenuOpen}
+            className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            title="Workspace actions"
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setWorkspaceMenuOpen(false);
+              setCollapsed(true);
+            }}
             className="rounded-[var(--radius-sm)] p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
             title="Collapse sidebar"
           >
             <PanelLeftClose className="h-3.5 w-3.5" />
           </button>
+
+          {workspaceMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full z-30 mt-1 w-52 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--elevated)] p-1 shadow-[var(--shadow-lg)]"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setWorkspaceMenuOpen(false);
+                  setBackupOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[12px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+              >
+                <HardDriveDownload className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                <span>Back up workspace…</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setWorkspaceMenuOpen(false);
+                  setRestoreOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[12px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+              >
+                <ArchiveRestore className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                <span>Restore from backup…</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -491,7 +566,15 @@ export function Sidebar({
           <ThemeToggle />
         </div>
       </div>
-    </aside>
+      </aside>
+
+      <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} />
+      <RestoreDialog
+        open={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        onRestored={onWorkspaceRestored}
+      />
+    </>
   );
 }
 

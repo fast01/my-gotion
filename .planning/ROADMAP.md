@@ -12,7 +12,7 @@ v1.1 在已稳定的方案 4 基线上补齐 Notion 克隆最常用的生产力�
 
 ## Phases
 
-- [ ] **Phase 6: 数据便携与备份** - Go 后端流式 Markdown/HTML 导出、Markdown 导入为新页面、整库 ZIP 备份与校验恢复，全程后台进度。
+- [x] **Phase 6: 数据便携与备份** - Go 后端流式 Markdown/HTML 导出、Markdown 导入为新页面、整库 ZIP 备份与校验恢复，全程后台进度。
 - [ ] **Phase 7: 数据库保存视图与视图管理** - 数据库文档内的命名视图定义、视图 CRUD 与标签页、设备本地 UI 状态分层、失效条件清理。
 - [ ] **Phase 8: 进阶数据库视图渲染** - 看板、日历、画廊三种渲染器共用同一行模型，含分数排序、日期契约与未分组兜底。
 - [ ] **Phase 9: 编辑器进阶块 — Schema 守卫与轻量节点** - 未知块保留与 schema 版本、@提及、目录、书签/嵌入、PDF/音视频、分栏。
@@ -40,7 +40,7 @@ v1.1 在已稳定的方案 4 基线上补齐 Notion 克隆最常用的生产力�
   - Pitfall 2：Zip Slip 与主线程阻塞、恢复中途失败 → 路径清洗与前缀校验、staging + 原子交换、goroutine 进度事件；备份绝不写入同步根。
   - 性能陷阱：整棵树读入内存 → 逐文件流式写入 zip；安全陷阱：资产服务目录穿越。
 **Research flag**: `@tiptap/markdown` v3 自定义节点序列化、数据库在工作区导出中的表示（frontmatter+GFM 表或 JSON sidecar）需在计划期确认。
-**Plans**: 0/TBD plans complete
+**Plans**: 2/2 plans complete
 
 ### Phase 7: 数据库保存视图与视图管理
 
@@ -139,7 +139,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 6. 数据便携与备份 | 0/TBD | Pending | — |
+| 6. 数据便携与备份 | 2/2 | Complete | 2026-10-18 |
 | 7. 数据库保存视图与视图管理 | 0/TBD | Pending | — |
 | 8. 进阶数据库视图渲染 | 0/TBD | Pending | — |
 | 9. 编辑器进阶块 — Schema 守卫与轻量节点 | 0/TBD | Pending | — |
