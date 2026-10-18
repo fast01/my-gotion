@@ -30,6 +30,7 @@ import {
   FileArchive,
   Package,
   Upload,
+  LayoutTemplate,
 } from "lucide-react";
 import { ExportDialog, type ExportKind } from "./components/portability/ExportDialog";
 import { ImportDialog } from "./components/portability/ImportDialog";
@@ -48,6 +49,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportKind, setExportKind] = useState<ExportKind | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const queryClient = useQueryClient();
   const toast = useToast();
   const { renamePage, createPage } = useWorkspaceMutations();
@@ -120,7 +122,37 @@ export function App() {
     };
   }, [toast, queryClient]);
 
-  const openPage = useCallback((id: string) => setView({ kind: "page", pageId: id }), []);
+  // A switch replaces every store behind the service; no cached page survives.
+  useEffect(() => {
+    return events.workspaceSwitched.on(() => {
+      setView({ kind: "empty" });
+      void queryClient.invalidateQueries();
+    });
+  }, [queryClient]);
+
+  const recordAccess = useCallback(
+    (id: string) => {
+      void WorkspaceService.recordPageAccess(id)
+        .then(() => queryClient.invalidateQueries({ queryKey: ["recentPages"] }))
+        .catch(() => undefined);
+    },
+    [queryClient],
+  );
+
+  const openPage = useCallback(
+    (id: string) => {
+      setView({ kind: "page", pageId: id });
+      recordAccess(id);
+    },
+    [recordAccess],
+  );
+  const openRow = useCallback(
+    (databaseId: string, rowId: string) => {
+      setView({ kind: "row", databaseId, rowId });
+      recordAccess(rowId);
+    },
+    [recordAccess],
+  );
   const openDatabase = useCallback(
     (id: string) => setView({ kind: "database", databaseId: id }),
     [],
@@ -131,13 +163,23 @@ export function App() {
       if (hit.kind === "database" && hit.id) {
         openDatabase(hit.id);
       } else if (hit.kind === "row" && hit.databaseId) {
-        setView({ kind: "row", databaseId: hit.databaseId, rowId: hit.id });
+        openRow(hit.databaseId, hit.id);
       } else {
         openPage(hit.id);
       }
     },
-    [openDatabase, openPage],
+    [openDatabase, openPage, openRow],
   );
+
+  const handleWorkspaceSwitched = useCallback(() => {
+    queryClient.clear();
+    setView({ kind: "empty" });
+    setSearchOpen(false);
+    setSettingsOpen(false);
+    setExportKind(null);
+    setImportOpen(false);
+    setWorkspaceVersion((value) => value + 1);
+  }, [queryClient]);
 
   const deleteDatabase = useMutation({
     mutationFn: (id: string) => WorkspaceService.deleteDatabase(id),
@@ -160,6 +202,30 @@ export function App() {
     },
     onError: (err) => {
       toast.show("Could not update the page icon", { tone: "error", detail: String(err) });
+    },
+  });
+
+  const setStarred = useMutation({
+    mutationFn: ({ id, starred }: { id: string; starred: boolean }) =>
+      WorkspaceService.setPageStarred(id, starred),
+    onSuccess: (doc) => {
+      if (doc) queryClient.setQueryData(["page", doc.id], doc);
+      void queryClient.invalidateQueries({ queryKey: ["starredPages"] });
+      void queryClient.invalidateQueries({ queryKey: ["pageTree"] });
+    },
+    onError: (err) => {
+      toast.show("Could not update favorites", { tone: "error", detail: String(err) });
+    },
+  });
+
+  const saveAsTemplate = useMutation({
+    mutationFn: (id: string) => WorkspaceService.saveAsTemplate(id),
+    onSuccess: (doc) => {
+      void queryClient.invalidateQueries({ queryKey: ["templates"] });
+      toast.show("Template saved", { tone: "success", detail: doc.title });
+    },
+    onError: (err) => {
+      toast.show("Could not save the template", { tone: "error", detail: String(err) });
     },
   });
 
@@ -187,13 +253,16 @@ export function App() {
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
       <Sidebar
+        key={workspaceVersion}
         selectedPageId={pageId}
         selectedDatabaseId={databaseId}
         onSelectPage={openPage}
         onSelectDatabase={openDatabase}
+        onSelectRow={openRow}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
         onWorkspaceRestored={handleWorkspaceRestored}
+        onWorkspaceSwitched={handleWorkspaceSwitched}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -230,8 +299,17 @@ export function App() {
             </button>
             <ActionsMenu
               canExportPage={Boolean(pageId)}
+              canSaveTemplate={
+                Boolean(pageId) &&
+                Boolean(activePage) &&
+                !activePage?.isTemplate &&
+                !activePage?.databaseId
+              }
               onExport={setExportKind}
               onImport={() => setImportOpen(true)}
+              onSaveTemplate={() => {
+                if (pageId) saveAsTemplate.mutate(pageId);
+              }}
             />
           </div>
         </header>
@@ -271,9 +349,7 @@ export function App() {
                 key={activeDatabase.id}
                 database={activeDatabase}
                 rows={databaseRows}
-                onOpenRow={(id) =>
-                  setView({ kind: "row", databaseId: activeDatabase.id, rowId: id })
-                }
+                onOpenRow={(id) => openRow(activeDatabase.id, id)}
                 onRefresh={() => {
                   void refetchDatabase();
                   void refetchRows();
@@ -302,6 +378,10 @@ export function App() {
                   schemaVersion={activePage.schemaVersion}
                   icon={activePage.icon}
                   cover={activePage.cover}
+                  starred={Boolean(activePage.starred)}
+                  onToggleStar={() =>
+                    setStarred.mutate({ id: activePage.id, starred: !activePage.starred })
+                  }
                   onTitleChange={(newTitle) => {
                     renamePage.mutate({ id: activePage.id, title: newTitle });
                   }}
@@ -456,12 +536,16 @@ function ActionRow({
 
 function ActionsMenu({
   canExportPage,
+  canSaveTemplate,
   onExport,
   onImport,
+  onSaveTemplate,
 }: {
   canExportPage: boolean;
+  canSaveTemplate: boolean;
   onExport: (kind: ExportKind) => void;
   onImport: () => void;
+  onSaveTemplate: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -524,6 +608,12 @@ function ActionsMenu({
             label="Export page and subpages as ZIP"
             disabled={!canExportPage}
             onSelect={() => choose(() => onExport("subtree-zip"))}
+          />
+          <MenuItem
+            icon={<LayoutTemplate className="h-3.5 w-3.5" />}
+            label="Save as template"
+            disabled={!canSaveTemplate}
+            onSelect={() => choose(onSaveTemplate)}
           />
           <div className="my-1 h-px bg-[var(--border)]" />
           <MenuItem

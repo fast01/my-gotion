@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ChevronDown,
   FileText,
+  FilePlus,
   Plus,
   Trash2,
   RefreshCw,
@@ -18,12 +19,15 @@ import {
   MoreHorizontal,
   HardDriveDownload,
   ArchiveRestore,
+  Star,
+  LayoutTemplate,
 } from "lucide-react";
 import {
   WorkspaceService,
   events,
   type PageNode,
   type DatabaseDoc,
+  type RecentPage,
 } from "../mygo";
 import { usePageTree, useWorkspaceMutations } from "../hooks/useWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -32,15 +36,21 @@ import { SyncStatusBadge } from "./sync/SyncStatusBadge";
 import { useToast } from "./ui/Toast";
 import { BackupDialog } from "./portability/BackupDialog";
 import { RestoreDialog } from "./portability/RestoreDialog";
+import { WorkspaceSwitcher } from "./workspace/WorkspaceSwitcher";
+import { RecentPages } from "./workspace/RecentPages";
+import { DialogShell } from "./portability/DialogShell";
 
 interface SidebarProps {
   selectedPageId: string | null;
   selectedDatabaseId?: string | null;
   onSelectPage: (id: string) => void;
   onSelectDatabase?: (id: string) => void;
+  /** Opens a database record in the row view. */
+  onSelectRow?: (databaseId: string, rowId: string) => void;
   onOpenSettings?: () => void;
   onOpenSearch?: () => void;
   onWorkspaceRestored?: () => void;
+  onWorkspaceSwitched?: () => void;
 }
 
 export function Sidebar({
@@ -48,9 +58,11 @@ export function Sidebar({
   selectedDatabaseId,
   onSelectPage,
   onSelectDatabase,
+  onSelectRow,
   onOpenSettings,
   onOpenSearch,
   onWorkspaceRestored,
+  onWorkspaceSwitched,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [filter, setFilter] = useState("");
@@ -63,6 +75,10 @@ export function Sidebar({
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [favoritesExpanded, setFavoritesExpanded] = useState(true);
+  const [recentExpanded, setRecentExpanded] = useState(true);
+  const [templatesExpanded, setTemplatesExpanded] = useState(false);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const toast = useToast();
 
@@ -86,6 +102,54 @@ export function Sidebar({
   const { data: trash = [] } = useQuery<PageNode[]>({
     queryKey: ["trash"],
     queryFn: () => WorkspaceService.listTrash(),
+  });
+
+  const { data: starredPages = [] } = useQuery<PageNode[]>({
+    queryKey: ["starredPages"],
+    queryFn: () => WorkspaceService.listStarredPages(),
+  });
+
+  const { data: recentPages = [] } = useQuery<RecentPage[]>({
+    queryKey: ["recentPages"],
+    queryFn: () => WorkspaceService.listRecentPages(8),
+    // Access history changes outside React Query, so refetch whenever the
+    // window regains focus and keep the list stale in between.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const { data: templates = [] } = useQuery<PageNode[]>({
+    queryKey: ["templates"],
+    queryFn: () => WorkspaceService.listTemplates(),
+  });
+
+  const toggleStar = useMutation({
+    mutationFn: ({ id, starred }: { id: string; starred: boolean }) =>
+      WorkspaceService.setPageStarred(id, starred),
+    onSuccess: (doc) => {
+      if (doc) queryClient.setQueryData(["page", doc.id], doc);
+      void queryClient.invalidateQueries({ queryKey: ["pageTree"] });
+      void queryClient.invalidateQueries({ queryKey: ["starredPages"] });
+    },
+    onError: (err) =>
+      toast.show("Could not update favorites", { tone: "error", detail: String(err) }),
+  });
+
+  const createFromTemplate = useMutation({
+    mutationFn: ({ templateId, parentId }: { templateId: string; parentId: string }) =>
+      WorkspaceService.createFromTemplate(templateId, parentId),
+    onSuccess: (doc) => {
+      setTemplatePickerOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["pageTree"] });
+      void queryClient.invalidateQueries({ queryKey: ["templates"] });
+      onSelectPage(doc.id);
+      toast.show("Page created from template", { tone: "success" });
+    },
+    onError: (err) =>
+      toast.show("Could not create the page from the template", {
+        tone: "error",
+        detail: String(err),
+      }),
   });
 
   const refreshTree = () => {
@@ -153,6 +217,8 @@ export function Sidebar({
     // A sync can delete pages from disk, which changes the trash too.
     const unsubTree = events.treeUpdated.on(() => {
       void queryClient.invalidateQueries({ queryKey: ["trash"] });
+      void queryClient.invalidateQueries({ queryKey: ["starredPages"] });
+      void queryClient.invalidateQueries({ queryKey: ["templates"] });
     });
     return () => {
       unsubDatabase();
@@ -199,6 +265,16 @@ export function Sidebar({
         : databases,
     [databases, query],
   );
+
+  const visibleStarred = query
+    ? starredPages.filter((page) => (page.title || "").toLowerCase().includes(query))
+    : starredPages;
+  const visibleRecent = query
+    ? recentPages.filter((page) => (page.title || "").toLowerCase().includes(query))
+    : recentPages;
+  const visibleTemplates = query
+    ? templates.filter((template) => (template.title || "").toLowerCase().includes(query))
+    : templates;
 
   const addPage = () => {
     setPagesExpanded(true);
@@ -251,15 +327,7 @@ export function Sidebar({
     <aside className="flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar-bg)] select-none">
       {/* Workspace header */}
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--foreground)] text-[11px] font-semibold text-[var(--background)]">
-          M
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] font-semibold leading-tight text-[var(--foreground)]">
-            MyGotion
-          </div>
-          <div className="truncate text-[10.5px] leading-tight text-[var(--muted)]">Local workspace</div>
-        </div>
+        <WorkspaceSwitcher onSwitched={onWorkspaceSwitched} />
         <div className="relative flex items-center gap-0.5" ref={workspaceMenuRef}>
           <button
             type="button"
@@ -351,6 +419,130 @@ export function Sidebar({
       {/* Tree */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         <Section
+          label="Favorites"
+          count={visibleStarred.length}
+          expanded={favoritesExpanded}
+          onToggle={() => setFavoritesExpanded((value) => !value)}
+        >
+          {visibleStarred.length === 0 ? (
+            <EmptyHint
+              text={query ? `No favorites match “${filter}”` : "Star a page from its header to pin it here"}
+            />
+          ) : (
+            visibleStarred.map((page) => (
+              <div
+                key={page.id}
+                className="group flex w-full items-center gap-1 rounded-[var(--radius-sm)] text-[12.5px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectPage(page.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2 py-[5px] pl-2 text-left"
+                >
+                  {page.icon ? (
+                    <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">{page.icon}</span>
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{page.title || "Untitled"}</span>
+                </button>
+                <button
+                  type="button"
+                  title="Remove from favorites"
+                  onClick={() => toggleStar.mutate({ id: page.id, starred: false })}
+                  className="mr-1 shrink-0 rounded p-0.5 text-[var(--accent)] transition-colors hover:bg-black/[0.06] dark:hover:bg-white/10"
+                >
+                  <Star className="h-3 w-3 fill-current" />
+                </button>
+              </div>
+            ))
+          )}
+        </Section>
+
+        <Section
+          label="Recent"
+          count={visibleRecent.length}
+          expanded={recentExpanded}
+          onToggle={() => setRecentExpanded((value) => !value)}
+        >
+          {visibleRecent.length === 0 ? (
+            <EmptyHint
+              text={query ? `No recent pages match “${filter}”` : "Pages you open show up here"}
+            />
+          ) : (
+            <RecentPages
+              items={visibleRecent}
+              onOpen={(page) =>
+                page.databaseId && onSelectRow
+                  ? onSelectRow(page.databaseId, page.id)
+                  : onSelectPage(page.id)
+              }
+            />
+          )}
+        </Section>
+
+        <Section
+          label="Templates"
+          count={visibleTemplates.length}
+          expanded={templatesExpanded}
+          onToggle={() => setTemplatesExpanded((value) => !value)}
+        >
+          {visibleTemplates.length === 0 ? (
+            <EmptyHint
+              text={
+                query
+                  ? `No templates match “${filter}”`
+                  : "Save a page as a template from its ⋯ menu"
+              }
+            />
+          ) : (
+            visibleTemplates.map((template) => (
+              <div
+                key={template.id}
+                className="group flex w-full items-center gap-1 rounded-[var(--radius-sm)] text-[12.5px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectPage(template.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2 py-[5px] pl-2 text-left"
+                >
+                  {template.icon ? (
+                    <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">
+                      {template.icon}
+                    </span>
+                  ) : (
+                    <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{template.title || "Untitled template"}</span>
+                </button>
+                <button
+                  type="button"
+                  title="New page from this template"
+                  disabled={createFromTemplate.isPending}
+                  onClick={() =>
+                    createFromTemplate.mutate({
+                      templateId: template.id,
+                      parentId: selectedPageId ?? "",
+                    })
+                  }
+                  className="mr-1 shrink-0 rounded p-0.5 text-[var(--muted)] opacity-0 transition-all hover:bg-black/[0.06] hover:text-[var(--foreground)] group-hover:opacity-100 disabled:opacity-40 dark:hover:bg-white/10"
+                >
+                  <FilePlus className="h-3 w-3" />
+                </button>
+              </div>
+            ))
+          )}
+          <button
+            type="button"
+            onClick={() => setTemplatePickerOpen(true)}
+            className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] py-[5px] pl-2 pr-1.5 text-left text-[12px] text-[var(--accent)] transition-colors hover:bg-[var(--sidebar-hover)]"
+          >
+            <FilePlus className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">New from template…</span>
+          </button>
+        </Section>
+
+        <Section
           label="Pages"
           count={visiblePages.length}
           expanded={pagesExpanded}
@@ -382,6 +574,9 @@ export function Sidebar({
                 onDuplicate={(id) => duplicatePage.mutate(id)}
                 onMove={(id, newParentId, newSortOrder) =>
                   movePage.mutate({ id, newParentId, newSortOrder })
+                }
+                onToggleStar={(node) =>
+                  toggleStar.mutate({ id: node.id, starred: !node.starred })
                 }
               />
             ))
@@ -574,6 +769,51 @@ export function Sidebar({
         onClose={() => setRestoreOpen(false)}
         onRestored={onWorkspaceRestored}
       />
+
+      <DialogShell
+        open={templatePickerOpen}
+        title="New from template"
+        subtitle={
+          selectedPageId
+            ? "Create a copy under the selected page"
+            : "Create a copy at the top level"
+        }
+        icon={<LayoutTemplate className="h-4 w-4" />}
+        onClose={() => setTemplatePickerOpen(false)}
+      >
+        <div className="p-2">
+          {templates.length === 0 ? (
+            <div className="px-2 py-6 text-center text-[12px] leading-relaxed text-[var(--muted)]">
+              No templates yet. Open a page and choose “Save as template” from its ⋯ menu.
+            </div>
+          ) : (
+            templates.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                disabled={createFromTemplate.isPending}
+                onClick={() =>
+                  createFromTemplate.mutate({
+                    templateId: template.id,
+                    parentId: selectedPageId ?? "",
+                  })
+                }
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2 text-left text-[12.5px] text-[var(--foreground-soft)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] disabled:opacity-50"
+              >
+                {template.icon ? (
+                  <span className="w-3.5 shrink-0 text-center text-[12px] leading-none">
+                    {template.icon}
+                  </span>
+                ) : (
+                  <LayoutTemplate className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{template.title || "Untitled template"}</span>
+                <FilePlus className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+              </button>
+            ))
+          )}
+        </div>
+      </DialogShell>
     </>
   );
 }
@@ -592,8 +832,8 @@ function Section({
   count: number;
   expanded: boolean;
   onToggle: () => void;
-  onAdd: () => void;
-  addTitle: string;
+  onAdd?: () => void;
+  addTitle?: string;
   addIcon?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -613,14 +853,16 @@ function Section({
             </span>
           )}
         </button>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="rounded-[var(--radius-sm)] p-0.5 text-[var(--muted)] opacity-0 transition-all hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] group-hover:opacity-100"
-          title={addTitle}
-        >
-          {addIcon ?? <Plus className="h-3.5 w-3.5" />}
-        </button>
+        {onAdd && (
+          <button
+            type="button"
+            onClick={onAdd}
+            className="rounded-[var(--radius-sm)] p-0.5 text-[var(--muted)] opacity-0 transition-all hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)] group-hover:opacity-100"
+            title={addTitle}
+          >
+            {addIcon ?? <Plus className="h-3.5 w-3.5" />}
+          </button>
+        )}
       </div>
       {expanded && <div className="space-y-px">{children}</div>}
     </div>
@@ -675,6 +917,7 @@ interface PageTreeItemProps {
   onDelete: (id: string) => void;
   onDuplicate: (id: string) => void;
   onMove: (id: string, newParentId: string, newSortOrder: number) => void;
+  onToggleStar: (node: PageNode) => void;
 }
 
 type DropPosition = "before" | "inside" | "after" | null;
@@ -690,6 +933,7 @@ function PageTreeItem({
   onDelete,
   onDuplicate,
   onMove,
+  onToggleStar,
 }: PageTreeItemProps) {
   const [expanded, setExpanded] = useState(depth === 0);
   const [isEditing, setIsEditing] = useState(false);
@@ -811,8 +1055,22 @@ function PageTreeItem({
           <span className="min-w-0 flex-1 truncate">{node.title || "Untitled"}</span>
         )}
 
+        {!isEditing && node.starred && (
+          <Star className="h-3 w-3 shrink-0 fill-current text-[var(--accent)]" aria-hidden="true" />
+        )}
+
         {!isEditing && (
           <div className="flex shrink-0 items-center gap-px opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+            <IconButton
+              title={node.starred ? "Remove from favorites" : "Add to favorites"}
+              active={node.starred}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleStar(node);
+              }}
+            >
+              <Star className={`h-3 w-3 ${node.starred ? "fill-current" : ""}`} />
+            </IconButton>
             <IconButton
               title="Add sub-page"
               onClick={(e) => {
@@ -873,6 +1131,7 @@ function PageTreeItem({
                   onDelete={onDelete}
                   onDuplicate={onDuplicate}
                   onMove={onMove}
+                  onToggleStar={onToggleStar}
                 />
               ),
           )}
@@ -887,11 +1146,14 @@ function IconButton({
   onClick,
   title,
   danger,
+  active,
 }: {
   children: React.ReactNode;
   onClick: (e: React.MouseEvent) => void;
   title: string;
   danger?: boolean;
+  /** Keeps the icon visible with the accent color, for a pressed toggle. */
+  active?: boolean;
 }) {
   return (
     <button
@@ -899,7 +1161,11 @@ function IconButton({
       onClick={onClick}
       title={title}
       className={`rounded p-0.5 transition-colors hover:bg-black/[0.06] dark:hover:bg-white/10 ${
-        danger ? "text-[var(--muted)] hover:text-[var(--danger)]" : "text-[var(--muted)] hover:text-[var(--foreground)]"
+        active
+          ? "text-[var(--accent)] hover:text-[var(--accent)]"
+          : danger
+            ? "text-[var(--muted)] hover:text-[var(--danger)]"
+            : "text-[var(--muted)] hover:text-[var(--foreground)]"
       }`}
     >
       {children}

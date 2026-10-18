@@ -29,7 +29,7 @@ import { CURRENT_SCHEMA_VERSION, protectUnknown, schemaTypesFromExtensions } fro
 import { WorkspaceService, events } from "../../mygo";
 import { useToast } from "../ui/Toast";
 import { useAutoSave } from "../../hooks/useAutoSave";
-import { Check, Loader2, AlertCircle, X } from "lucide-react";
+import { Check, Loader2, AlertCircle, X, Star } from "lucide-react";
 import "./editor.css";
 
 interface EditorProps {
@@ -44,6 +44,9 @@ interface EditorProps {
   /** Page cover: a CSS gradient. */
   cover?: string;
   onMetaChange?: (icon: string, cover: string) => void;
+  /** Whether the page is pinned in the sidebar favorites. */
+  starred?: boolean;
+  onToggleStar?: () => void;
   /** Version of the persisted block schema this page was written with. */
   schemaVersion?: number;
 }
@@ -58,6 +61,8 @@ export function Editor({
   cover,
   onMetaChange,
   schemaVersion,
+  starred = false,
+  onToggleStar,
 }: EditorProps) {
   const [suggestionState, setSuggestionState] = useState<SuggestionState | null>(null);
   const [pageLinkState, setPageLinkState] = useState<PageLinkSuggestionState | null>(null);
@@ -390,7 +395,24 @@ export function Editor({
           />
         </div>
 
-        <SaveIndicator status={saveStatus} />
+        <div className="flex shrink-0 items-center gap-1">
+          {onToggleStar && (
+            <button
+              type="button"
+              onClick={onToggleStar}
+              aria-pressed={starred}
+              title={starred ? "Remove from favorites" : "Add to favorites"}
+              className={`rounded-[var(--radius-sm)] p-1 transition-colors hover:bg-[var(--sidebar-hover)] ${
+                starred
+                  ? "text-[var(--accent)]"
+                  : "text-[var(--muted)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              <Star className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
+            </button>
+          )}
+          <SaveIndicator status={saveStatus} />
+        </div>
       </div>
 
       <div className="relative min-h-[280px]">
