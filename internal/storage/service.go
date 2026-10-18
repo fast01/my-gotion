@@ -282,14 +282,14 @@ func (s *WorkspaceService) GetAssetBaseURL() string {
 	return s.assetServer.BaseURL()
 }
 
-// GetSyncConfig loads the WebDAV sync configuration.
+// GetSyncConfig loads the sync configuration.
 func (s *WorkspaceService) GetSyncConfig() (sync.SyncConfig, error) {
 	s.ioMu.RLock()
 	defer s.ioMu.RUnlock()
 	return s.syncConfigStore.Load()
 }
 
-// SaveSyncConfig saves the WebDAV sync configuration.
+// SaveSyncConfig saves the sync configuration.
 func (s *WorkspaceService) SaveSyncConfig(cfg sync.SyncConfig) error {
 	s.ioMu.RLock()
 	defer s.ioMu.RUnlock()
@@ -301,7 +301,7 @@ func (s *WorkspaceService) SaveSyncConfig(cfg sync.SyncConfig) error {
 	return nil
 }
 
-// TestSyncConnection checks WebDAV credentials and returns latency in milliseconds.
+// TestSyncConnection checks the configured backend and returns latency in milliseconds.
 func (s *WorkspaceService) TestSyncConnection(cfg sync.SyncConfig) (int64, error) {
 	s.ioMu.RLock()
 	defer s.ioMu.RUnlock()

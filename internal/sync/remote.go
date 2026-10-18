@@ -19,7 +19,7 @@ import (
 const (
 	dialTimeout   = 10 * time.Second
 	headerTimeout = 30 * time.Second
-	// requestTimeout caps one whole WebDAV request including its body transfer.
+	// requestTimeout caps one whole remote request including its body transfer.
 	requestTimeout = 5 * time.Minute
 )
 
@@ -29,7 +29,7 @@ var errGone = errors.New("remote file is gone")
 // remoteInfo is what a PROPFIND reports about one remote file.
 type remoteInfo struct {
 	Size    int64
-	ModTime int64 // unix ms; WebDAV carries second resolution
+	ModTime int64 // unix ms; remote timestamps may be coarser than the local clock
 	ETag    string
 }
 
@@ -41,7 +41,7 @@ func infoOf(fi os.FileInfo) remoteInfo {
 	return ri
 }
 
-// remoteError marks a failure of the WebDAV exchange itself, as opposed to a
+// remoteError marks a failure of the remote exchange itself, as opposed to a
 // local disk problem. The distinction decides what a retry may fix.
 type remoteError struct{ err error }
 
@@ -55,7 +55,18 @@ func asRemote(err error) error {
 	return &remoteError{err: err}
 }
 
-// retryable reports whether err is a transient WebDAV failure that another
+// statusError is a provider-neutral HTTP failure. The GitHub adapter returns it
+// where the WebDAV client returns its own typed error; retryable handles both.
+type statusError struct {
+	Status  int
+	Message string
+}
+
+func (e *statusError) Error() string   { return e.Message }
+func (e *statusError) StatusCode() int { return e.Status }
+func (e *statusError) HTTPStatus() int { return e.Status }
+
+// retryable reports whether err is a transient remote failure that another
 // attempt may fix: transport errors, timeouts, and 408/425/429/5xx answers.
 // Authentication, missing-folder, local-disk and cancellation errors are not.
 func retryable(err error) bool {
@@ -65,8 +76,11 @@ func retryable(err error) bool {
 	}
 	var se gowebdav.StatusError
 	if errors.As(err, &se) {
-		return se.Status == http.StatusRequestTimeout || se.Status == http.StatusTooEarly ||
-			se.Status == http.StatusTooManyRequests || se.Status >= 500
+		return retryStatusCode(se.Status)
+	}
+	var he interface{ StatusCode() int }
+	if errors.As(err, &he) {
+		return retryStatusCode(he.StatusCode())
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) && ue.Op == "parse" {
@@ -75,12 +89,21 @@ func retryable(err error) bool {
 	return true
 }
 
-// describeError turns the terse gowebdav status errors users hit most into
-// something actionable for the status badge.
+func retryStatusCode(code int) bool {
+	return code == http.StatusRequestTimeout || code == http.StatusTooEarly ||
+		code == http.StatusTooManyRequests || code >= 500
+}
+
+// describeError turns the terse status errors users hit most into something
+// actionable for the status badge.
 func describeError(err error) string {
 	var se gowebdav.StatusError
 	if errors.As(err, &se) && (se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden) {
 		return fmt.Sprintf("access denied (HTTP %d), check the username and password: %v", se.Status, err)
+	}
+	var he *statusError
+	if errors.As(err, &he) {
+		return he.Message
 	}
 	return err.Error()
 }
@@ -128,22 +151,49 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
-// remoteFS is the slice of WebDAV the engine needs. Every error it returns is
-// tagged with remoteError (or is errGone), which retryable classifies.
-type remoteFS struct{ c *gowebdav.Client }
-
-func newRemoteFS(ctx context.Context, cfg SyncConfig, base http.RoundTripper) *remoteFS {
-	c := gowebdav.NewClient(cfg.URL, cfg.Username, cfg.Password)
-	c.SetTransport(ctxTransport{ctx: ctx, base: base})
-	return &remoteFS{c: c}
+// remoteStore is the slice of file operations the engine needs. Every error it
+// returns is tagged with remoteError (or is errGone), which retryable
+// classifies.
+type remoteStore interface {
+	connect() error
+	mkdirAll(dir string) error
+	list(dir string, include func(name string) bool) (map[string]remoteInfo, error)
+	stat(p string) (info remoteInfo, found bool, err error)
+	read(p string) ([]byte, error)
+	// write stores data at p. prev is the remote version the caller's decision
+	// was based on; nil means the caller expects p to be absent. WebDAV always
+	// overwrites, GitHub uses it as an optimistic concurrency check.
+	write(p string, data []byte, prev *remoteInfo) error
+	moveToTrash(p, trashRoot, trashDir string) error
 }
 
-func (r *remoteFS) connect() error { return asRemote(r.c.Connect()) }
+// webdavFS is the generic RFC 4918 folder backend.
+type webdavFS struct{ c *gowebdav.Client }
 
-func (r *remoteFS) mkdirAll(dir string) error { return asRemote(r.c.MkdirAll(dir, 0o755)) }
+func newWebDAVFS(ctx context.Context, cfg SyncConfig, base http.RoundTripper) *webdavFS {
+	c := gowebdav.NewClient(cfg.URL, cfg.Username, cfg.Password)
+	c.SetTransport(ctxTransport{ctx: ctx, base: base})
+	return &webdavFS{c: c}
+}
+
+// newRemoteStore picks the backend from the configuration.
+func newRemoteStore(ctx context.Context, cfg SyncConfig, base http.RoundTripper) (remoteStore, error) {
+	switch cfg.ProviderKind() {
+	case ProviderWebDAV:
+		return newWebDAVFS(ctx, cfg, base), nil
+	case ProviderGitHub:
+		return newGitHubFS(ctx, cfg, base)
+	default:
+		return nil, fmt.Errorf("unknown sync provider %q", cfg.Provider)
+	}
+}
+
+func (r *webdavFS) connect() error { return asRemote(r.c.Connect()) }
+
+func (r *webdavFS) mkdirAll(dir string) error { return asRemote(r.c.MkdirAll(dir, 0o755)) }
 
 // list returns the files of one remote directory that pass include.
-func (r *remoteFS) list(dir string, include func(name string) bool) (map[string]remoteInfo, error) {
+func (r *webdavFS) list(dir string, include func(name string) bool) (map[string]remoteInfo, error) {
 	infos, err := r.c.ReadDir(dir)
 	if err != nil {
 		return nil, asRemote(err)
@@ -158,7 +208,7 @@ func (r *remoteFS) list(dir string, include func(name string) bool) (map[string]
 }
 
 // stat reports a single remote file; found is false when it does not exist.
-func (r *remoteFS) stat(p string) (info remoteInfo, found bool, err error) {
+func (r *webdavFS) stat(p string) (info remoteInfo, found bool, err error) {
 	fi, err := r.c.Stat(p)
 	if err != nil {
 		if gowebdav.IsErrNotFound(err) {
@@ -173,7 +223,7 @@ func (r *remoteFS) stat(p string) (info remoteInfo, found bool, err error) {
 	return infoOf(fi), true, nil
 }
 
-func (r *remoteFS) read(p string) ([]byte, error) {
+func (r *webdavFS) read(p string) ([]byte, error) {
 	data, err := r.c.Read(p)
 	if err != nil {
 		if gowebdav.IsErrNotFound(err) {
@@ -184,7 +234,7 @@ func (r *remoteFS) read(p string) ([]byte, error) {
 	return data, nil
 }
 
-func (r *remoteFS) write(p string, data []byte) error {
+func (r *webdavFS) write(p string, data []byte, _ *remoteInfo) error {
 	return asRemote(r.c.Write(p, data, 0o644))
 }
 
@@ -197,7 +247,7 @@ func trashRootOf(remoteRoot, trashDir string) string {
 // it, so a propagated delete stays recoverable. A clashing name gets a
 // timestamp suffix; the folder layout below the trash root mirrors the
 // original, e.g. /mygotion/.trash/pages/<id>.json.<ts>.json.
-func (r *remoteFS) moveToTrash(p, trashRoot, trashDir string) error {
+func (r *webdavFS) moveToTrash(p, trashRoot, trashDir string) error {
 	dir := path.Base(path.Dir(p))
 	destDir := path.Join(trashRoot, trashDir, dir)
 	if err := r.mkdirAll(destDir); err != nil {

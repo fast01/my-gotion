@@ -47,7 +47,7 @@ func (m *FileMeta) setRemote(ri remoteInfo) {
 // syncMeta is the persisted content of sync_meta.json. Loading it on startup
 // is what keeps conflict detection correct across restarts.
 type syncMeta struct {
-	Remote       string              `json:"remote"`       // WebDAV location the entries describe
+	Remote       string              `json:"remote"`       // remote location the entries describe
 	LastSyncTime int64               `json:"lastSyncTime"` // unix ms of the last fully successful sync
 	Files        map[string]FileMeta `json:"files"`        // slash path relative to the workspace root, e.g. pages/<id>.json
 
@@ -75,7 +75,7 @@ func loadSyncMeta(p string) *syncMeta {
 	return m
 }
 
-// bind ties the state to one WebDAV location. Entries recorded against another
+// bind ties the state to one remote location. Entries recorded against another
 // server or folder say nothing about this one, so they are dropped and the next
 // sync starts from content comparison rather than overwriting on stale history.
 func (m *syncMeta) bind(remote string) {
@@ -131,9 +131,19 @@ func (m *syncMeta) save() error {
 	return nil
 }
 
-// remoteIdentity names a WebDAV location for syncMeta.bind. Credentials other
+// remoteIdentity names a backend location for syncMeta.bind. Credentials other
 // than the user name are left out so the state file never holds secrets.
 func remoteIdentity(cfg SyncConfig, remoteRoot string) string {
+	if cfg.ProviderKind() == ProviderGitHub {
+		host := "github.com"
+		if api := strings.TrimSpace(cfg.GitHubAPIURL); api != "" {
+			if u, err := url.Parse(api); err == nil && u.Host != "" {
+				host = strings.ToLower(u.Host)
+			}
+		}
+		return "github@" + host + "/" + strings.ToLower(cfg.GitHubOwner) + "/" +
+			strings.ToLower(cfg.GitHubRepo) + "@" + cfg.GitHubBranchName() + "|" + remoteRoot
+	}
 	u, err := url.Parse(cfg.URL)
 	if err != nil {
 		return cfg.URL + "|" + remoteRoot
@@ -143,7 +153,7 @@ func remoteIdentity(cfg SyncConfig, remoteRoot string) string {
 }
 
 // normalizeRemoteRoot turns the configured remote folder into a clean absolute
-// WebDAV path, defaulting to /mygotion.
+// remote path, defaulting to /mygotion.
 func normalizeRemoteRoot(p string) string {
 	p = strings.Trim(strings.TrimSpace(p), "/")
 	if p == "" {

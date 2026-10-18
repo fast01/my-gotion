@@ -1,7 +1,7 @@
 // Package sync keeps the JSON files under the workspace root (pages/,
-// databases/, assets/) in step with a WebDAV folder. The files are the source
-// of truth; the SQLite index is rebuilt by the owner whenever a sync pulled
-// pages or databases.
+// databases/, assets/) in step with a remote backend: a WebDAV folder or a
+// GitHub repository. The files are the source of truth; the SQLite index is
+// rebuilt by the owner whenever a sync pulled pages or databases.
 //
 // # State
 //
@@ -31,7 +31,7 @@
 //
 // A file that was in sync and is now missing on one side was deleted there, so
 // the deletion is propagated to the other side. It is never destroyed: the
-// local copy moves to <root>/.sync-trash/<dir>/ and the server copy is renamed
+// local copy moves to <root>/.sync-trash/<dir>/ and the server copy moves
 // into <remote>/.trash/<dir>/, both kept for trashRetention. An edit wins over
 // a delete, and a pass that would delete more than massDeleteFloor files and
 // more than half of everything in sync is treated as an accident: its deletions
@@ -39,7 +39,7 @@
 //
 // # Scheduling
 //
-// SyncNow runs one sync and retries transient WebDAV failures (transport
+// SyncNow runs one sync and retries transient remote failures (transport
 // errors, 408/425/429/5xx) after 1s, 2s and 4s. Start syncs at startup and then
 // every minute; TriggerDebouncedSync syncs 3 seconds after the last local
 // write. Close aborts a sync in flight, including its retry pauses.

@@ -131,11 +131,17 @@ export interface SelectOption {
 }
 
 export interface SyncConfig {
+  provider?: string;
   url: string;
   username: string;
   password: string;
   remotePath: string;
   enabled: boolean;
+  githubToken?: string;
+  githubOwner?: string;
+  githubRepo?: string;
+  githubBranch?: string;
+  githubApiUrl?: string;
 }
 
 export type SyncState = string;
@@ -340,7 +346,7 @@ export const WorkspaceService = {
   getPageTree(): Promise<PageNode[]> {
     return call("WorkspaceService.GetPageTree");
   },
-  /** GetSyncConfig loads the WebDAV sync configuration. */
+  /** GetSyncConfig loads the sync configuration. */
   getSyncConfig(): Promise<SyncConfig> {
     return call("WorkspaceService.GetSyncConfig");
   },
@@ -470,7 +476,7 @@ export const WorkspaceService = {
   savePageContent(id: string, schemaVersion: number, blocks: unknown): Promise<void> {
     return call("WorkspaceService.SavePageContent", id, schemaVersion, blocks);
   },
-  /** SaveSyncConfig saves the WebDAV sync configuration. */
+  /** SaveSyncConfig saves the sync configuration. */
   saveSyncConfig(cfg: SyncConfig): Promise<void> {
     return call("WorkspaceService.SaveSyncConfig", cfg);
   },
@@ -532,7 +538,7 @@ export const WorkspaceService = {
   switchWorkspace(id: string): Promise<void> {
     return call("WorkspaceService.SwitchWorkspace", id);
   },
-  /** TestSyncConnection checks WebDAV credentials and returns latency in milliseconds. */
+  /** TestSyncConnection checks the configured backend and returns latency in milliseconds. */
   testSyncConnection(cfg: SyncConfig): Promise<number> {
     return call("WorkspaceService.TestSyncConnection", cfg);
   },

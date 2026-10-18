@@ -6,15 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/studio-b12/gowebdav"
 )
 
 // SyncState defines the sync engine operational status.
@@ -44,7 +41,7 @@ const (
 )
 
 // defaultRetryDelays are the pauses before the 1st, 2nd and 3rd retry of a sync
-// that failed on a transient WebDAV error: up to four tries in total.
+// that failed on a transient remote error: up to four tries in total.
 var defaultRetryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 
 var (
@@ -52,7 +49,7 @@ var (
 	errSyncDisabled = errors.New("sync is disabled")
 )
 
-// SyncEngine coordinates incremental WebDAV synchronization and conflict copy generation.
+// SyncEngine coordinates incremental remote synchronization and conflict copy generation.
 type SyncEngine struct {
 	baseDir     string
 	configStore *ConfigStore
@@ -179,33 +176,34 @@ func (e *SyncEngine) setSynced(msg string, at int64) {
 	})
 }
 
-func validateConfig(cfg SyncConfig) error {
-	u, err := url.Parse(cfg.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("invalid webdav url %q: expected http(s)://host/path", cfg.URL)
+// providerLabel names the backend in user-facing status messages.
+func providerLabel(cfg SyncConfig) string {
+	if cfg.ProviderKind() == ProviderGitHub {
+		return "GitHub"
 	}
-	return nil
+	return "WebDAV"
 }
 
-// TestConnection checks WebDAV credentials and measures connection latency.
+// TestConnection checks the configured backend and measures connection latency.
 func (e *SyncEngine) TestConnection(cfg SyncConfig) (time.Duration, error) {
-	if cfg.URL == "" {
-		return 0, fmt.Errorf("webdav url is empty")
-	}
 	if err := validateConfig(cfg); err != nil {
 		return 0, err
 	}
-
-	client := gowebdav.NewClient(cfg.URL, cfg.Username, cfg.Password)
-	client.SetTimeout(5 * time.Second)
-
-	start := time.Now()
-	err := client.Connect()
+	// A settings-panel probe must answer quickly; sync runs keep the longer
+	// transfer timeout.
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
+	defer cancel()
+	remote, err := newRemoteStore(ctx, cfg, e.transport)
 	if err != nil {
-		return 0, fmt.Errorf("failed to connect to webdav: %s", describeError(err))
+		return 0, err
 	}
 
-	_ = client.MkdirAll(normalizeRemoteRoot(cfg.RemotePath), 0755)
+	start := time.Now()
+	if err := remote.connect(); err != nil {
+		return 0, fmt.Errorf("failed to connect: %s", describeError(err))
+	}
+	// WebDAV needs its folder created up front; GitHub has no directories.
+	_ = remote.mkdirAll(normalizeRemoteRoot(cfg.RemotePath))
 
 	return time.Since(start), nil
 }
@@ -278,7 +276,7 @@ func (e *SyncEngine) pollLoop() {
 // TriggerDebouncedSync schedules a sync run after 3 seconds of idle time.
 func (e *SyncEngine) TriggerDebouncedSync() {
 	cfg, err := e.configStore.Load()
-	if err != nil || !cfg.Enabled || cfg.URL == "" {
+	if err != nil || !cfg.Enabled || !cfg.Configured() {
 		return
 	}
 
@@ -341,7 +339,7 @@ func (e *SyncEngine) Close() {
 }
 
 // SyncNow executes an immediate bi-directional incremental synchronization.
-// Transient WebDAV failures are retried after 1s, 2s and 4s; Close aborts the
+// Transient remote failures are retried after 1s, 2s and 4s; Close aborts the
 // retries and any transfer in flight.
 func (e *SyncEngine) SyncNow() error {
 	e.syncMu.Lock()
@@ -372,7 +370,7 @@ func (e *SyncEngine) attempts(out *outcome) error {
 		if err != nil {
 			return fmt.Errorf("failed to load sync configuration: %w", err)
 		}
-		if !cfg.Enabled || cfg.URL == "" {
+		if !cfg.Enabled || !cfg.Configured() {
 			return errSyncDisabled
 		}
 
@@ -382,8 +380,8 @@ func (e *SyncEngine) attempts(out *outcome) error {
 		}
 
 		delay := e.retryDelays[attempt]
-		e.setStatus(StateOffline, fmt.Sprintf("WebDAV unreachable, retrying in %s (%d/%d): %s",
-			delay, attempt+1, len(e.retryDelays), describeError(err)))
+		e.setStatus(StateOffline, fmt.Sprintf("%s unreachable, retrying in %s (%d/%d): %s",
+			providerLabel(cfg), delay, attempt+1, len(e.retryDelays), describeError(err)))
 		if !e.pause(delay) {
 			return errClosed
 		}
@@ -436,7 +434,8 @@ func (e *SyncEngine) report(err error, out *outcome) error {
 	case e.ctx.Err() != nil:
 		return errClosed
 	case retryable(err):
-		e.setStatus(StateOffline, "WebDAV offline: "+describeError(err))
+		cfg, _ := e.configStore.Load()
+		e.setStatus(StateOffline, providerLabel(cfg)+" offline: "+describeError(err))
 	default:
 		e.setStatus(StateError, "Sync failed: "+describeError(err))
 	}
@@ -450,8 +449,11 @@ func (e *SyncEngine) syncOnce(cfg SyncConfig, out *outcome) error {
 	}
 	remoteRoot := normalizeRemoteRoot(cfg.RemotePath)
 
-	e.setStatus(StateSyncing, "Connecting to WebDAV...")
-	remote := newRemoteFS(e.ctx, cfg, e.transport)
+	e.setStatus(StateSyncing, "Connecting to "+providerLabel(cfg)+"...")
+	remote, err := newRemoteStore(e.ctx, cfg, e.transport)
+	if err != nil {
+		return err
+	}
 	if err := remote.connect(); err != nil {
 		return err
 	}

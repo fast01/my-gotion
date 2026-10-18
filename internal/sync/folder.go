@@ -75,7 +75,7 @@ func (o *outcome) notifiesOwner() bool {
 type run struct {
 	e          *SyncEngine
 	ctx        context.Context
-	remote     *remoteFS
+	remote     remoteStore
 	remoteRoot string
 	meta       *syncMeta
 	out        *outcome
@@ -259,7 +259,7 @@ func (r *run) decideDeletions(plans []*folderPlan) {
 	}
 }
 
-// syncFolder reconciles one scanned folder. Transient WebDAV failures abort the
+// syncFolder reconciles one scanned folder. Transient remote failures abort the
 // pass so SyncNow can retry it; failures tied to a single file are collected in
 // r.errs and do not stop the other files from syncing.
 func (r *run) syncFolder(p *folderPlan) error {
@@ -408,7 +408,7 @@ func (r *run) upload(j fileJob, c *localContent) error {
 
 // put writes the local bytes to the server and records the result as the base.
 func (r *run) put(j fileJob, c *localContent) error {
-	if err := r.remote.write(j.remotePath, c.data); err != nil {
+	if err := r.remote.write(j.remotePath, c.data, j.remote); err != nil {
 		return err
 	}
 	cur, found, err := r.remote.stat(j.remotePath)
