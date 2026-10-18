@@ -353,3 +353,57 @@ func TestCancelTaskStopsBackgroundWork(t *testing.T) {
 		t.Fatalf("message = %q", task.Message)
 	}
 }
+
+func TestExportExpandsSyncedBlocks(t *testing.T) {
+	root := t.TempDir()
+	svc := openWorkspace(t, root)
+
+	canonical, err := svc.CreateSyncedBlock(json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"shared text"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageID := mustPage(t, svc, "", "With Synced")
+	blocks := json.RawMessage(`{"type":"doc","content":[` +
+		`{"type":"paragraph","content":[{"type":"text","text":"before"}]},` +
+		`{"type":"syncedBlock","attrs":{"syncId":"` + canonical.ID + `"}},` +
+		`{"type":"paragraph","content":[{"type":"text","text":"after"}]}]}`)
+	if err := svc.SavePageContent(pageID, 2, blocks); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := t.TempDir()
+	id, err := svc.StartExport(ExportOptions{Kind: ExportKindPageMarkdown, PageID: pageID, DestDir: dest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := waitTask(t, svc, id)
+	if task.Status != TaskCompleted {
+		t.Fatalf("export failed: %+v", task)
+	}
+	content, err := os.ReadFile(task.Dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(content)
+	if !strings.Contains(text, "shared text") {
+		t.Fatalf("synced content missing from export:\n%s", text)
+	}
+	if strings.Index(text, "before") > strings.Index(text, "shared text") || strings.Index(text, "shared text") > strings.Index(text, "after") {
+		t.Fatalf("synced content was spliced out of order:\n%s", text)
+	}
+
+	missingID := mustPage(t, svc, "", "Missing Synced")
+	_ = svc.SavePageContent(missingID, 2, json.RawMessage(`{"type":"doc","content":[{"type":"syncedBlock","attrs":{"syncId":"00000000-0000-4000-8000-000000000000"}}]}`))
+	id, err = svc.StartExport(ExportOptions{Kind: ExportKindPageMarkdown, PageID: missingID, DestDir: dest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task = waitTask(t, svc, id)
+	data, err := os.ReadFile(task.Dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "Synced block unavailable") {
+		t.Fatalf("a missing synced block must leave a placeholder, got:\n%s", string(data))
+	}
+}

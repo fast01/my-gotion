@@ -409,6 +409,9 @@ func (s *WorkspaceService) runExport(ctx context.Context, opts ExportOptions, de
 	if err != nil {
 		return "", fmt.Errorf("failed to list pages: %w", err)
 	}
+	// Synced blocks reference content stored elsewhere; exports must contain
+	// the text, not an empty placeholder.
+	pages = s.inlineSyncedBlocks(pages)
 
 	switch opts.Kind {
 	case ExportKindPageMarkdown:
