@@ -84,12 +84,12 @@ Which phases cover which requirements. Populated during roadmap creation.
 | PORT-05 | Phase 6 | Complete |
 | PORT-06 | Phase 6 | Complete |
 | PORT-07 | Phase 6 | Complete |
-| DATA-07 | Phase 7 | Pending |
+| DATA-07 | Phase 7 | Complete |
 | DATA-08 | Phase 8 | Pending |
 | DATA-09 | Phase 8 | Pending |
 | DATA-10 | Phase 8 | Pending |
-| DATA-11 | Phase 7 | Pending |
-| DATA-12 | Phase 7 | Pending |
+| DATA-11 | Phase 7 | Complete |
+| DATA-12 | Phase 7 | Complete |
 | EDIT-11 | Phase 9 | Pending |
 | EDIT-12 | Phase 9 | Pending |
 | EDIT-13 | Phase 9 | Pending |

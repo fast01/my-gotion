@@ -23,6 +23,12 @@ func (s *WorkspaceService) hydrate() error {
 	if err := s.migrateRowsToDisk(); err != nil {
 		return fmt.Errorf("failed to move database rows to disk: %w", err)
 	}
+	// This must follow migrateRowsToDisk: a version 0 cache may still hold the
+	// only copy of its row properties, and migrating to the views schema
+	// records a version that migration would then skip.
+	if err := s.index.MigrateSchema(); err != nil {
+		return fmt.Errorf("failed to migrate cache schema: %w", err)
+	}
 	if _, err := s.rebuildIndex(); err != nil {
 		return fmt.Errorf("failed to build index: %w", err)
 	}

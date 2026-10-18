@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,18 +49,34 @@ func (s *WorkspaceService) CreateDatabase(title string) (fs.DatabaseDoc, error) 
 		return fs.DatabaseDoc{}, fmt.Errorf("failed to index database: %w", err)
 	}
 
+	// The returned document is ready to render; the synthesized view is not
+	// written until the user saves one.
+	doc.NormalizeViews()
 	_ = DatabaseUpdated.Broadcast(doc.ID)
 	return doc, nil
 }
 
-// GetDatabase loads a database by ID.
+// GetDatabase loads a database by ID. A database that has never saved a view
+// reports the synthesized default table view; the file is not written.
 func (s *WorkspaceService) GetDatabase(id string) (fs.DatabaseDoc, error) {
-	return s.dbStore.LoadDatabase(id)
+	doc, err := s.dbStore.LoadDatabase(id)
+	if err != nil {
+		return fs.DatabaseDoc{}, err
+	}
+	doc.NormalizeViews()
+	return doc, nil
 }
 
 // ListDatabases returns all databases.
 func (s *WorkspaceService) ListDatabases() ([]fs.DatabaseDoc, error) {
-	return s.dbStore.ListDatabases()
+	databases, err := s.dbStore.ListDatabases()
+	if err != nil {
+		return nil, err
+	}
+	for i := range databases {
+		databases[i].NormalizeViews()
+	}
+	return databases, nil
 }
 
 // RenameDatabase updates the title of an existing database.
@@ -101,6 +118,7 @@ func (s *WorkspaceService) UpdateDatabaseColumns(id string, columns []fs.ColumnD
 		return fmt.Errorf("database not found: %w", err)
 	}
 
+	pruneViewsForColumns(doc.Views, doc.Columns, columns)
 	doc.Columns = columns
 	doc.UpdatedAt = time.Now().UnixMilli()
 
@@ -115,6 +133,335 @@ func (s *WorkspaceService) UpdateDatabaseColumns(id string, columns []fs.ColumnD
 
 	_ = DatabaseUpdated.Broadcast(id)
 	return nil
+}
+
+// ListViews returns the saved views of a database in their saved order. A
+// database without saved views reports the synthesized default table view.
+func (s *WorkspaceService) ListViews(databaseID string) ([]fs.DatabaseView, error) {
+	doc, err := s.dbStore.LoadDatabase(databaseID)
+	if err != nil {
+		return nil, fmt.Errorf("database not found: %w", err)
+	}
+	return doc.EffectiveViews(), nil
+}
+
+// CreateView appends a named view and returns it. The synthesized default
+// view is written together with the first saved view, so a database always
+// keeps at least one view.
+func (s *WorkspaceService) CreateView(databaseID string, view fs.DatabaseView) (fs.DatabaseView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	doc, err := s.dbStore.LoadDatabase(databaseID)
+	if err != nil {
+		return fs.DatabaseView{}, fmt.Errorf("database not found: %w", err)
+	}
+
+	materializeViews(&doc)
+	view = normalizeView(view)
+	if view.ID == "" {
+		view.ID = uuid.NewString()
+	}
+	if findView(doc.Views, view.ID) >= 0 {
+		return fs.DatabaseView{}, fmt.Errorf("view %s already exists", view.ID)
+	}
+	if err := validateView(view, doc.Views); err != nil {
+		return fs.DatabaseView{}, err
+	}
+
+	doc.Views = append(doc.Views, view)
+	ensureDefaultView(&doc)
+	if err := s.saveDatabaseViews(doc); err != nil {
+		return fs.DatabaseView{}, err
+	}
+	return view, nil
+}
+
+// UpdateView replaces the saved view with the same ID.
+func (s *WorkspaceService) UpdateView(databaseID string, view fs.DatabaseView) (fs.DatabaseView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	doc, err := s.dbStore.LoadDatabase(databaseID)
+	if err != nil {
+		return fs.DatabaseView{}, fmt.Errorf("database not found: %w", err)
+	}
+	materializeViews(&doc)
+
+	if view.ID == "" {
+		return fs.DatabaseView{}, fmt.Errorf("view id is required")
+	}
+	position := findView(doc.Views, view.ID)
+	if position < 0 {
+		return fs.DatabaseView{}, fmt.Errorf("view %s not found", view.ID)
+	}
+
+	view = normalizeView(view)
+	if err := validateView(view, doc.Views); err != nil {
+		return fs.DatabaseView{}, err
+	}
+	doc.Views[position] = view
+	ensureDefaultView(&doc)
+	if err := s.saveDatabaseViews(doc); err != nil {
+		return fs.DatabaseView{}, err
+	}
+	return view, nil
+}
+
+// DeleteView removes a view. The last view cannot be deleted.
+func (s *WorkspaceService) DeleteView(databaseID, viewID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	doc, err := s.dbStore.LoadDatabase(databaseID)
+	if err != nil {
+		return fmt.Errorf("database not found: %w", err)
+	}
+	materializeViews(&doc)
+
+	position := findView(doc.Views, viewID)
+	if position < 0 {
+		return fmt.Errorf("view %s not found", viewID)
+	}
+	if len(doc.Views) <= 1 {
+		return fmt.Errorf("cannot delete the last view")
+	}
+
+	doc.Views = append(doc.Views[:position], doc.Views[position+1:]...)
+	ensureDefaultView(&doc)
+	return s.saveDatabaseViews(doc)
+}
+
+// SetDefaultView marks the view the frontend opens first.
+func (s *WorkspaceService) SetDefaultView(databaseID, viewID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	doc, err := s.dbStore.LoadDatabase(databaseID)
+	if err != nil {
+		return fmt.Errorf("database not found: %w", err)
+	}
+	materializeViews(&doc)
+	if findView(doc.Views, viewID) < 0 {
+		return fmt.Errorf("view %s not found", viewID)
+	}
+
+	doc.DefaultViewID = viewID
+	return s.saveDatabaseViews(doc)
+}
+
+// saveDatabaseViews writes the file, projects it and announces the change.
+// The caller holds s.mu.
+func (s *WorkspaceService) saveDatabaseViews(doc fs.DatabaseDoc) error {
+	doc.UpdatedAt = time.Now().UnixMilli()
+	if err := s.dbStore.SaveDatabase(doc); err != nil {
+		return fmt.Errorf("failed to save database views: %w", err)
+	}
+	s.touch()
+	if err := s.index.UpsertDatabase(doc); err != nil {
+		return fmt.Errorf("failed to index database views: %w", err)
+	}
+	_ = DatabaseUpdated.Broadcast(doc.ID)
+	return nil
+}
+
+// materializeViews puts the synthesized default view into the document so the
+// next save persists it. It does not save on its own.
+func materializeViews(doc *fs.DatabaseDoc) {
+	if len(doc.Views) == 0 {
+		doc.Views = []fs.DatabaseView{fs.DefaultTableView()}
+	}
+	ensureDefaultView(doc)
+}
+
+func ensureDefaultView(doc *fs.DatabaseDoc) {
+	if len(doc.Views) == 0 {
+		doc.DefaultViewID = ""
+		return
+	}
+	if findView(doc.Views, doc.DefaultViewID) < 0 {
+		doc.DefaultViewID = doc.Views[0].ID
+	}
+}
+
+func findView(views []fs.DatabaseView, id string) int {
+	for i, view := range views {
+		if view.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func normalizeView(view fs.DatabaseView) fs.DatabaseView {
+	view.Name = strings.TrimSpace(view.Name)
+	if view.Filters == nil {
+		view.Filters = []fs.ViewFilter{}
+	}
+	if view.Sorts == nil {
+		view.Sorts = []fs.ViewSort{}
+	}
+	for i := range view.Filters {
+		view.Filters[i].ColumnID = strings.TrimSpace(view.Filters[i].ColumnID)
+	}
+	for i := range view.Sorts {
+		view.Sorts[i].ColumnID = strings.TrimSpace(view.Sorts[i].ColumnID)
+	}
+
+	visible := make([]string, 0, len(view.VisibleColumns))
+	seen := make(map[string]bool, len(view.VisibleColumns))
+	for _, columnID := range view.VisibleColumns {
+		columnID = strings.TrimSpace(columnID)
+		if columnID == "" || seen[columnID] {
+			continue
+		}
+		seen[columnID] = true
+		visible = append(visible, columnID)
+	}
+	if len(visible) == 0 {
+		view.VisibleColumns = nil
+	} else {
+		view.VisibleColumns = visible
+	}
+	return view
+}
+
+func validateView(view fs.DatabaseView, views []fs.DatabaseView) error {
+	if view.Name == "" {
+		return fmt.Errorf("view name is required")
+	}
+	switch view.Type {
+	case fs.ViewTypeTable, fs.ViewTypeKanban, fs.ViewTypeCalendar, fs.ViewTypeGallery:
+	default:
+		return fmt.Errorf("invalid view type %q", view.Type)
+	}
+	for _, filter := range view.Filters {
+		if filter.ColumnID == "" {
+			return fmt.Errorf("view filter is missing a column")
+		}
+		switch filter.Operator {
+		case fs.FilterEquals, fs.FilterContains, fs.FilterIsEmpty, fs.FilterIsNotEmpty, fs.FilterGreaterThan, fs.FilterLessThan:
+		default:
+			return fmt.Errorf("invalid filter operator %q", filter.Operator)
+		}
+	}
+	for _, sort := range view.Sorts {
+		if sort.ColumnID == "" {
+			return fmt.Errorf("view sort is missing a column")
+		}
+	}
+	for _, other := range views {
+		if other.ID != view.ID && strings.EqualFold(other.Name, view.Name) {
+			return fmt.Errorf("view name %q already exists", view.Name)
+		}
+	}
+	return nil
+}
+
+// pruneViewsForColumns drops filters, sorts, grouping and visible-column
+// entries that reference columns or select options removed by a schema edit.
+func pruneViewsForColumns(views []fs.DatabaseView, oldColumns, newColumns []fs.ColumnDef) {
+	if len(views) == 0 {
+		return
+	}
+
+	deleted := make(map[string]bool)
+	removedOptions := make(map[string]map[string]bool)
+	kept := make(map[string]fs.ColumnDef, len(newColumns))
+	for _, column := range newColumns {
+		kept[column.ID] = column
+	}
+	for _, old := range oldColumns {
+		next, ok := kept[old.ID]
+		if !ok {
+			deleted[old.ID] = true
+			continue
+		}
+		if old.Type != fs.ColumnTypeSelect {
+			continue
+		}
+		// A column that stops being a select loses every option.
+		if next.Type != fs.ColumnTypeSelect {
+			for _, option := range old.Options {
+				if removedOptions[old.ID] == nil {
+					removedOptions[old.ID] = make(map[string]bool)
+				}
+				removedOptions[old.ID][option.ID] = true
+			}
+			continue
+		}
+		optionIDs := make(map[string]bool, len(next.Options))
+		for _, option := range next.Options {
+			optionIDs[option.ID] = true
+		}
+		for _, option := range old.Options {
+			if optionIDs[option.ID] {
+				continue
+			}
+			if removedOptions[old.ID] == nil {
+				removedOptions[old.ID] = make(map[string]bool)
+			}
+			removedOptions[old.ID][option.ID] = true
+		}
+	}
+	if len(deleted) == 0 && len(removedOptions) == 0 {
+		return
+	}
+
+	for i := range views {
+		view := &views[i]
+
+		filters := make([]fs.ViewFilter, 0, len(view.Filters))
+		for _, filter := range view.Filters {
+			if deleted[filter.ColumnID] {
+				continue
+			}
+			if removedOptions[filter.ColumnID][filter.Value] {
+				continue
+			}
+			filters = append(filters, filter)
+		}
+		if len(filters) == 0 {
+			view.Filters = []fs.ViewFilter{}
+		} else {
+			view.Filters = filters
+		}
+
+		sorts := make([]fs.ViewSort, 0, len(view.Sorts))
+		for _, sort := range view.Sorts {
+			if !deleted[sort.ColumnID] {
+				sorts = append(sorts, sort)
+			}
+		}
+		if len(sorts) == 0 {
+			view.Sorts = []fs.ViewSort{}
+		} else {
+			view.Sorts = sorts
+		}
+
+		if deleted[view.GroupByColumnID] {
+			view.GroupByColumnID = ""
+		}
+		if deleted[view.DateColumnID] {
+			view.DateColumnID = ""
+		}
+		if deleted[view.CoverColumnID] {
+			view.CoverColumnID = ""
+		}
+		if view.VisibleColumns != nil {
+			visible := make([]string, 0, len(view.VisibleColumns))
+			for _, columnID := range view.VisibleColumns {
+				if !deleted[columnID] {
+					visible = append(visible, columnID)
+				}
+			}
+			if len(visible) == 0 {
+				view.VisibleColumns = nil
+			} else {
+				view.VisibleColumns = visible
+			}
+		}
+	}
 }
 
 // DeleteDatabase deletes a database, all its rows, and the row pages.

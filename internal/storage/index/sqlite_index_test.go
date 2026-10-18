@@ -1,6 +1,7 @@
 package index
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -446,5 +447,129 @@ func TestUserVersionRoundTrip(t *testing.T) {
 	}
 	if v, err := idx.UserVersion(); err != nil || v != 3 {
 		t.Errorf("expected version 3, got %d (err %v)", v, err)
+	}
+}
+
+func TestDatabaseViewsProjection(t *testing.T) {
+	idx := newTestIndex(t)
+	db := newDatabase("Views")
+	db.Views = []fs.DatabaseView{
+		{
+			ID:              "view-board",
+			Name:            "Board",
+			Type:            fs.ViewTypeKanban,
+			Filters:         []fs.ViewFilter{{ColumnID: "status", Operator: fs.FilterEquals, Value: "todo"}},
+			Sorts:           []fs.ViewSort{{ColumnID: "status", Desc: true}},
+			GroupByColumnID: "status",
+			VisibleColumns:  []string{"status"},
+		},
+		{
+			ID:      "view-table",
+			Name:    "Table",
+			Type:    fs.ViewTypeTable,
+			Filters: []fs.ViewFilter{},
+			Sorts:   []fs.ViewSort{},
+		},
+	}
+	db.DefaultViewID = "view-board"
+
+	if err := idx.UpsertDatabase(db); err != nil {
+		t.Fatalf("UpsertDatabase failed: %v", err)
+	}
+	views, err := idx.GetDatabaseViews(db.ID)
+	if err != nil {
+		t.Fatalf("GetDatabaseViews failed: %v", err)
+	}
+	if len(views) != 2 {
+		t.Fatalf("expected 2 views, got %+v", views)
+	}
+	if !reflect.DeepEqual(views, db.Views) {
+		t.Errorf("views should round-trip in saved order, got %+v", views)
+	}
+
+	// Re-upserting replaces removed views instead of leaving them behind.
+	db.Views = db.Views[1:]
+	db.Views[0].Name = "All rows"
+	if err := idx.UpsertDatabase(db); err != nil {
+		t.Fatalf("UpsertDatabase failed: %v", err)
+	}
+	views, err = idx.GetDatabaseViews(db.ID)
+	if err != nil || len(views) != 1 || views[0].Name != "All rows" {
+		t.Fatalf("upsert should replace the saved views, got %+v (err %v)", views, err)
+	}
+
+	// A rebuild projects views from the database documents on disk.
+	rebuilt := db
+	rebuilt.Views = []fs.DatabaseView{{
+		ID:           "view-calendar",
+		Name:         "Calendar",
+		Type:         fs.ViewTypeCalendar,
+		DateColumnID: "status",
+		Filters:      []fs.ViewFilter{},
+		Sorts:        []fs.ViewSort{},
+	}}
+	rebuilt.DefaultViewID = "view-calendar"
+	if err := idx.RebuildIndexFromDisk(nil, []fs.DatabaseDoc{rebuilt}); err != nil {
+		t.Fatalf("RebuildIndexFromDisk failed: %v", err)
+	}
+	views, err = idx.GetDatabaseViews(db.ID)
+	if err != nil || len(views) != 1 || views[0].ID != "view-calendar" || views[0].DateColumnID != "status" {
+		t.Fatalf("rebuild should project disk views, got %+v (err %v)", views, err)
+	}
+
+	// Deleting the database removes its views.
+	if err := idx.DeleteDatabase(db.ID); err != nil {
+		t.Fatalf("DeleteDatabase failed: %v", err)
+	}
+	if views, err := idx.GetDatabaseViews(db.ID); err != nil || len(views) != 0 {
+		t.Errorf("views should not outlive their database, got %+v (err %v)", views, err)
+	}
+}
+
+func TestVersionOneCacheGainsViewsProjection(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cache.db")
+
+	// A pre-views cache: user_version 1 and no database_views table.
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("PRAGMA user_version = 1"); err != nil {
+		t.Fatalf("writing user_version failed: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := NewSQLiteIndex(dbPath)
+	if err != nil {
+		t.Fatalf("NewSQLiteIndex failed: %v", err)
+	}
+	t.Cleanup(func() { idx.Close() })
+
+	if v, err := idx.UserVersion(); err != nil || v != 1 {
+		t.Fatalf("the workspace owns the version bump, got %d (err %v)", v, err)
+	}
+	db := newDatabase("Old cache")
+	db.Views = []fs.DatabaseView{{
+		ID:      "view-table",
+		Name:    "Table",
+		Type:    fs.ViewTypeTable,
+		Filters: []fs.ViewFilter{},
+		Sorts:   []fs.ViewSort{},
+	}}
+	db.DefaultViewID = "view-table"
+	if err := idx.UpsertDatabase(db); err != nil {
+		t.Fatalf("opening a version 1 cache should create the views table: %v", err)
+	}
+	if views, err := idx.GetDatabaseViews(db.ID); err != nil || len(views) != 1 {
+		t.Fatalf("views should project without a version bump, got %+v (err %v)", views, err)
+	}
+
+	if err := idx.MigrateSchema(); err != nil {
+		t.Fatalf("MigrateSchema failed: %v", err)
+	}
+	if v, err := idx.UserVersion(); err != nil || v != SchemaVersion {
+		t.Errorf("expected schema %d, got %d (err %v)", SchemaVersion, v, err)
 	}
 }

@@ -17,6 +17,8 @@ export interface DatabaseDoc {
   id: string;
   title: string;
   columns: ColumnDef[];
+  views?: DatabaseView[];
+  defaultViewId?: string;
   rowIds: string[];
   createdAt: number;
   updatedAt: number;
@@ -30,6 +32,18 @@ export interface DatabaseRow {
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface DatabaseView {
+  id: string;
+  name: string;
+  type: ViewType;
+  filters: ViewFilter[];
+  sorts: ViewSort[];
+  groupByColumnId?: string;
+  dateColumnId?: string;
+  coverColumnId?: string;
+  visibleColumns?: string[];
 }
 
 /** ExportOptions selects what to export and where. */
@@ -49,6 +63,8 @@ export interface ExportOptions {
   /** InlineAssets embeds images as data URIs in the standalone HTML export. */
   inlineAssets: boolean;
 }
+
+export type FilterOperator = string;
 
 /**
  * MarkdownFile is one Markdown document read by the frontend and imported as a
@@ -138,6 +154,19 @@ export interface TaskProgress {
   finishedAt?: number;
 }
 
+export interface ViewFilter {
+  columnId: string;
+  operator: FilterOperator;
+  value: string;
+}
+
+export interface ViewSort {
+  columnId: string;
+  desc: boolean;
+}
+
+export type ViewType = string;
+
 // ---- Services ----
 
 /** AppService handles application-level metadata and health checks. */
@@ -172,6 +201,14 @@ export const WorkspaceService = {
   createPage(parentID: string, title: string): Promise<PageDoc> {
     return call("WorkspaceService.CreatePage", parentID, title);
   },
+  /**
+   * CreateView appends a named view and returns it. The synthesized default
+   * view is written together with the first saved view, so a database always
+   * keeps at least one view.
+   */
+  createView(databaseID: string, view: DatabaseView): Promise<DatabaseView> {
+    return call("WorkspaceService.CreateView", databaseID, view);
+  },
   /** DeleteDatabase deletes a database, all its rows, and the row pages. */
   deleteDatabase(id: string): Promise<void> {
     return call("WorkspaceService.DeleteDatabase", id);
@@ -188,6 +225,10 @@ export const WorkspaceService = {
    */
   deletePage(id: string): Promise<void> {
     return call("WorkspaceService.DeletePage", id);
+  },
+  /** DeleteView removes a view. The last view cannot be deleted. */
+  deleteView(databaseID: string, viewID: string): Promise<void> {
+    return call("WorkspaceService.DeleteView", databaseID, viewID);
   },
   /**
    * DuplicatePage deep-copies a page with all of its live subpages. The copy is
@@ -212,7 +253,10 @@ export const WorkspaceService = {
   getBacklinks(pageID: string): Promise<SearchResult[]> {
     return call("WorkspaceService.GetBacklinks", pageID);
   },
-  /** GetDatabase loads a database by ID. */
+  /**
+   * GetDatabase loads a database by ID. A database that has never saved a view
+   * reports the synthesized default table view; the file is not written.
+   */
   getDatabase(id: string): Promise<DatabaseDoc> {
     return call("WorkspaceService.GetDatabase", id);
   },
@@ -258,6 +302,13 @@ export const WorkspaceService = {
    */
   listTrash(): Promise<PageNode[]> {
     return call("WorkspaceService.ListTrash");
+  },
+  /**
+   * ListViews returns the saved views of a database in their saved order. A
+   * database without saved views reports the synthesized default table view.
+   */
+  listViews(databaseID: string): Promise<DatabaseView[]> {
+    return call("WorkspaceService.ListViews", databaseID);
   },
   /** MovePage updates parentId and sortOrder of a page atomically. */
   movePage(id: string, newParentID: string, newSortOrder: number): Promise<void> {
@@ -312,6 +363,10 @@ export const WorkspaceService = {
   searchPages(query: string): Promise<SearchResult[]> {
     return call("WorkspaceService.SearchPages", query);
   },
+  /** SetDefaultView marks the view the frontend opens first. */
+  setDefaultView(databaseID: string, viewID: string): Promise<void> {
+    return call("WorkspaceService.SetDefaultView", databaseID, viewID);
+  },
   /**
    * StartBackup writes a whole-workspace backup in the background. The
    * destination directory must be outside the synced data root.
@@ -356,6 +411,10 @@ export const WorkspaceService = {
    */
   updatePageMeta(id: string, icon: string, cover: string): Promise<PageDoc> {
     return call("WorkspaceService.UpdatePageMeta", id, icon, cover);
+  },
+  /** UpdateView replaces the saved view with the same ID. */
+  updateView(databaseID: string, view: DatabaseView): Promise<DatabaseView> {
+    return call("WorkspaceService.UpdateView", databaseID, view);
   },
   /** UploadAsset saves a base64 encoded asset and returns its full loopback URL. */
   uploadAsset(filename: string, base64Data: string): Promise<string> {

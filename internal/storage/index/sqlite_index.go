@@ -127,6 +127,18 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 	);
 	CREATE INDEX IF NOT EXISTS idx_rows_db ON database_rows(database_id);
 
+	CREATE TABLE IF NOT EXISTS database_views (
+		id TEXT NOT NULL,
+		database_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		type TEXT NOT NULL,
+		config_json TEXT NOT NULL,
+		sort_order REAL NOT NULL DEFAULT 0,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY (database_id, id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_db_views ON database_views(database_id);
+
 	CREATE TABLE IF NOT EXISTS page_links (
 		source_id TEXT NOT NULL,
 		target_id TEXT NOT NULL,
@@ -172,6 +184,25 @@ func (idx *SQLiteIndex) SetUserVersion(v int) error {
 		return fmt.Errorf("failed to write user_version: %w", err)
 	}
 	return nil
+}
+
+// SchemaVersion is the current cache schema. Version 2 added the
+// database_views projection.
+const SchemaVersion = 2
+
+// MigrateSchema records the current schema version. The projection tables
+// themselves are created idempotently when the index opens, so this only
+// marks the version; callers must run migrations of cached data (such as
+// moving row properties to disk) before calling it.
+func (idx *SQLiteIndex) MigrateSchema() error {
+	v, err := idx.UserVersion()
+	if err != nil {
+		return err
+	}
+	if v >= SchemaVersion {
+		return nil
+	}
+	return idx.SetUserVersion(SchemaVersion)
 }
 
 func nullString(s string) sql.NullString {
@@ -335,7 +366,65 @@ func upsertDatabase(tx *sql.Tx, doc fs.DatabaseDoc, columnsJSON string) error {
 	if _, err := tx.Exec(query, doc.ID, doc.Title, columnsJSON, doc.UpdatedAt); err != nil {
 		return err
 	}
-	return upsertFTS(tx, doc.ID, doc.Title, "")
+	if err := upsertFTS(tx, doc.ID, doc.Title, ""); err != nil {
+		return err
+	}
+	return replaceDatabaseViews(tx, doc)
+}
+
+// replaceDatabaseViews rewrites the views projected for one database. The
+// full view is stored as JSON besides the columns the projection queries, so
+// fields added to DatabaseView later round-trip without a schema change.
+func replaceDatabaseViews(tx *sql.Tx, doc fs.DatabaseDoc) error {
+	if _, err := tx.Exec("DELETE FROM database_views WHERE database_id = ?", doc.ID); err != nil {
+		return fmt.Errorf("failed to clear views of database %s: %w", doc.ID, err)
+	}
+	query := `
+	INSERT INTO database_views (id, database_id, name, type, config_json, sort_order, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?);
+	`
+	for i, view := range doc.Views {
+		config, err := json.Marshal(view)
+		if err != nil {
+			return fmt.Errorf("failed to marshal view %s: %w", view.ID, err)
+		}
+		if _, err := tx.Exec(query, view.ID, doc.ID, view.Name, string(view.Type), string(config), float64(i), doc.UpdatedAt); err != nil {
+			return fmt.Errorf("failed to insert view %s: %w", view.ID, err)
+		}
+	}
+	return nil
+}
+
+// GetDatabaseViews returns the views projected for a database in saved order.
+func (idx *SQLiteIndex) GetDatabaseViews(databaseID string) ([]fs.DatabaseView, error) {
+	rows, err := idx.db.Query(`
+		SELECT id, name, type, config_json
+		FROM database_views
+		WHERE database_id = ?
+		ORDER BY sort_order ASC, id ASC
+	`, databaseID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query database views: %w", err)
+	}
+	defer rows.Close()
+
+	views := make([]fs.DatabaseView, 0)
+	for rows.Next() {
+		var id, name, viewType, config string
+		if err := rows.Scan(&id, &name, &viewType, &config); err != nil {
+			return nil, err
+		}
+		var view fs.DatabaseView
+		if err := json.Unmarshal([]byte(config), &view); err != nil {
+			return nil, fmt.Errorf("invalid config of view %s: %w", id, err)
+		}
+		// The table columns are authoritative for the queryable fields.
+		view.ID = id
+		view.Name = name
+		view.Type = fs.ViewType(viewType)
+		views = append(views, view)
+	}
+	return views, rows.Err()
 }
 
 // DeleteDatabase removes a database from the projection together with its
@@ -354,6 +443,7 @@ func (idx *SQLiteIndex) DeleteDatabase(id string) error {
 		"DELETE FROM page_links WHERE target_id IN (" + rowPages + ")",
 		"DELETE FROM pages_index WHERE database_id = ?",
 		"DELETE FROM database_rows WHERE database_id = ?",
+		"DELETE FROM database_views WHERE database_id = ?",
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {
 			return err
@@ -728,7 +818,7 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc, databases []fs.
 	}
 	defer tx.Rollback()
 
-	for _, table := range []string{"pages_index", "pages_fts", "databases_index", "database_rows", "page_links"} {
+	for _, table := range []string{"pages_index", "pages_fts", "databases_index", "database_rows", "database_views", "page_links"} {
 		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
 			return fmt.Errorf("failed to clear %s: %w", table, err)
 		}

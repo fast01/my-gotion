@@ -7,6 +7,9 @@ import {
   flexRender,
   type SortingState,
   type ColumnFiltersState,
+  type ColumnSizingState,
+  type OnChangeFn,
+  type FilterFn,
   type ColumnDef as TanStackColumnDef,
 } from "@tanstack/react-table";
 import {
@@ -26,6 +29,7 @@ import {
   ChevronDown,
   Pencil,
   X,
+  AlertTriangle,
 } from "lucide-react";
 import {
   WorkspaceService,
@@ -33,8 +37,33 @@ import {
   type DatabaseRow,
   type ColumnDef as MyGoColumnDef,
   type ColumnType,
+  type DatabaseView as SavedView,
+  type ViewType,
 } from "../../mygo";
 import { PropertyCell } from "./PropertyCell";
+import { useToast } from "../ui/Toast";
+import { ViewTabs } from "./ViewTabs";
+import {
+  columnFiltersToViewFilters,
+  defaultFilterOperator,
+  defaultTableView,
+  effectiveViews,
+  filterValueIsActive,
+  isTableFilterValue,
+  loadDatabaseUIState,
+  matchesTableFilter,
+  normalizeColumnFilters,
+  normalizeSorting,
+  normalizeView,
+  readTableFilterValue,
+  resolveActiveViewId,
+  sameViewConditions,
+  saveDatabaseUIState,
+  sortingToViewSorts,
+  viewReferencesColumn,
+  viewToColumnFilters,
+  viewToSorting,
+} from "./viewState";
 
 interface DatabaseViewProps {
   database: DatabaseDoc;
@@ -57,6 +86,12 @@ const SELECT_PALETTE = ["blue", "green", "amber", "red", "purple"] as const;
 
 /** paletteColor cycles the select colors so a new option always has a tone. */
 const paletteColor = (i: number): string => SELECT_PALETTE[i % SELECT_PALETTE.length] ?? "blue";
+
+/** filterByViewValue applies every operator a saved view can carry. */
+const filterByViewValue: FilterFn<DatabaseRow> = (row, columnId, filterValue) => {
+  if (!isTableFilterValue(filterValue)) return true;
+  return matchesTableFilter(row.getValue(columnId), filterValue);
+};
 
 /** parseProps reads a row's property map, tolerating both the string and object shapes. */
 function parseProps(row: DatabaseRow): Record<string, unknown> {
@@ -81,9 +116,36 @@ export function DatabaseView({
   onRenameDatabase,
   onDeleteDatabase,
 }: DatabaseViewProps) {
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [globalFilter, setGlobalFilter] = useState("");
+  const toast = useToast();
+  const [views, setViews] = useState<SavedView[]>(() => effectiveViews(database));
+  const [defaultViewId, setDefaultViewId] = useState<string>(
+    () => database.defaultViewId || effectiveViews(database)[0]?.id || "",
+  );
+  const [activeViewId, setActiveViewId] = useState<string>(() => {
+    const initialViews = effectiveViews(database);
+    return resolveActiveViewId(
+      initialViews,
+      database.defaultViewId,
+      loadDatabaseUIState(database.id).activeViewId,
+    );
+  });
+  const activeView = views.find((view) => view.id === activeViewId) ?? views[0] ?? defaultTableView();
+  const activeNormalized = useMemo(
+    () => normalizeView(activeView, database.columns),
+    [activeView, database.columns],
+  );
+  const [sorting, setSorting] = useState<SortingState>(() =>
+    viewToSorting(normalizeView(activeView, database.columns).view),
+  );
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(() =>
+    viewToColumnFilters(normalizeView(activeView, database.columns).view),
+  );
+  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(
+    () => loadDatabaseUIState(database.id).columnWidths[activeView.id] ?? {},
+  );
+  const [globalFilter, setGlobalFilter] = useState(
+    () => loadDatabaseUIState(database.id).search,
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [newColOpen, setNewColOpen] = useState(false);
   const [newColName, setNewColName] = useState("");
@@ -91,7 +153,38 @@ export function DatabaseView({
   const [editingColumn, setEditingColumn] = useState<string | null>(null);
   const [title, setTitle] = useState(database.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [dismissedWarning, setDismissedWarning] = useState<string | null>(null);
+  const [conditionNotice, setConditionNotice] = useState<{ key: string; message: string } | null>(
+    null,
+  );
+  const titleTimer = useRef<number | null>(null);
+  const saveTimer = useRef<number | null>(null);
+  const widthTimer = useRef<number | null>(null);
+  const pendingSave = useRef<{
+    databaseId: string;
+    viewId: string;
+    filters: ColumnFiltersState;
+    sorts: SortingState;
+  } | null>(null);
+
+  const databaseRef = useRef(database);
+  databaseRef.current = database;
+  const viewsRef = useRef(views);
+  viewsRef.current = views;
+  const activeViewIdRef = useRef(activeViewId);
+  activeViewIdRef.current = activeViewId;
+  const defaultViewIdRef = useRef(defaultViewId);
+  defaultViewIdRef.current = defaultViewId;
+  const sortingRef = useRef(sorting);
+  sortingRef.current = sorting;
+  const columnFiltersRef = useRef(columnFilters);
+  columnFiltersRef.current = columnFilters;
+  const columnSizingRef = useRef(columnSizing);
+  columnSizingRef.current = columnSizing;
+  const globalFilterRef = useRef(globalFilter);
+  globalFilterRef.current = globalFilter;
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
 
   useEffect(() => {
     setTitle(database.title);
@@ -99,7 +192,7 @@ export function DatabaseView({
 
   useEffect(
     () => () => {
-      if (titleTimer.current) clearTimeout(titleTimer.current);
+      if (titleTimer.current) window.clearTimeout(titleTimer.current);
     },
     [],
   );
@@ -107,12 +200,326 @@ export function DatabaseView({
   const commitTitle = (next: string) => {
     setTitle(next);
     if (!onRenameDatabase) return;
-    if (titleTimer.current) clearTimeout(titleTimer.current);
-    titleTimer.current = setTimeout(() => {
+    if (titleTimer.current) window.clearTimeout(titleTimer.current);
+    titleTimer.current = window.setTimeout(() => {
       const trimmed = next.trim();
       if (trimmed && trimmed !== database.title) onRenameDatabase(trimmed);
     }, 400);
   };
+
+  const commitViews = (next: SavedView[]) => {
+    viewsRef.current = next;
+    setViews(next);
+  };
+
+  const persistViewConditions = (
+    databaseId: string,
+    viewId: string,
+    filters: ColumnFiltersState,
+    sorts: SortingState,
+  ) => {
+    const view = viewsRef.current.find((item) => item.id === viewId);
+    if (!view) return;
+    const next: SavedView = {
+      ...view,
+      filters: columnFiltersToViewFilters(filters),
+      sorts: sortingToViewSorts(sorts),
+    };
+    if (sameViewConditions(view, next)) return;
+    void WorkspaceService.updateView(databaseId, next)
+      .then((updated) => {
+        commitViews(viewsRef.current.map((item) => (item.id === updated.id ? updated : item)));
+        onRefreshRef.current();
+      })
+      .catch((err) => {
+        toast.show("Could not save the view", { tone: "error", detail: String(err) });
+      });
+  };
+
+  const flushPendingSave = () => {
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const pending = pendingSave.current;
+    pendingSave.current = null;
+    if (pending) {
+      persistViewConditions(pending.databaseId, pending.viewId, pending.filters, pending.sorts);
+    }
+  };
+
+  const cancelPendingSave = () => {
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    pendingSave.current = null;
+  };
+
+  const scheduleViewSave = (filters: ColumnFiltersState, sorts: SortingState) => {
+    pendingSave.current = {
+      databaseId: databaseRef.current.id,
+      viewId: activeViewIdRef.current,
+      filters,
+      sorts,
+    };
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(flushPendingSave, 500);
+  };
+
+  const applyView = (view: SavedView) => {
+    const columns = databaseRef.current.columns;
+    const normalized = normalizeView(view, columns).view;
+    activeViewIdRef.current = view.id;
+    setActiveViewId(view.id);
+    const nextSorting = viewToSorting(normalized);
+    sortingRef.current = nextSorting;
+    setSorting(nextSorting);
+    const nextFilters = viewToColumnFilters(normalized);
+    columnFiltersRef.current = nextFilters;
+    setColumnFilters(nextFilters);
+    const ui = loadDatabaseUIState(databaseRef.current.id);
+    const nextWidths = ui.columnWidths[view.id] ?? {};
+    columnSizingRef.current = nextWidths;
+    setColumnSizing(nextWidths);
+    saveDatabaseUIState(databaseRef.current.id, { ...ui, activeViewId: view.id });
+    setDismissedWarning(null);
+  };
+
+  const handleSelectView = (viewId: string) => {
+    if (viewId === activeViewIdRef.current) return;
+    flushPendingSave();
+    const view = viewsRef.current.find((item) => item.id === viewId);
+    if (view) applyView(view);
+  };
+
+  const handleCreateView = async (name: string, type: ViewType): Promise<boolean> => {
+    try {
+      const created = await WorkspaceService.createView(databaseRef.current.id, {
+        id: "",
+        name,
+        type,
+        filters: [],
+        sorts: [],
+      });
+      commitViews([...viewsRef.current, created]);
+      applyView(created);
+      onRefreshRef.current();
+      return true;
+    } catch (err) {
+      toast.show("Could not create the view", { tone: "error", detail: String(err) });
+      return false;
+    }
+  };
+
+  const handleRenameView = async (viewId: string, name: string): Promise<boolean> => {
+    const view = viewsRef.current.find((item) => item.id === viewId);
+    if (!view) return false;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === view.name) return true;
+    try {
+      const updated = await WorkspaceService.updateView(databaseRef.current.id, {
+        ...view,
+        name: trimmed,
+      });
+      commitViews(viewsRef.current.map((item) => (item.id === updated.id ? updated : item)));
+      onRefreshRef.current();
+      return true;
+    } catch (err) {
+      toast.show("Could not rename the view", { tone: "error", detail: String(err) });
+      return false;
+    }
+  };
+
+  const handleDeleteView = async (viewId: string): Promise<boolean> => {
+    if (viewsRef.current.length <= 1) {
+      toast.show("At least one view is required", { tone: "error" });
+      return false;
+    }
+    try {
+      await WorkspaceService.deleteView(databaseRef.current.id, viewId);
+      const nextViews = viewsRef.current.filter((item) => item.id !== viewId);
+      commitViews(nextViews);
+      let nextDefault =
+        defaultViewIdRef.current === viewId ? (nextViews[0]?.id ?? "") : defaultViewIdRef.current;
+      if (!nextViews.some((item) => item.id === nextDefault)) nextDefault = nextViews[0]?.id ?? "";
+      defaultViewIdRef.current = nextDefault;
+      setDefaultViewId(nextDefault);
+      if (activeViewIdRef.current === viewId) {
+        const fallback = nextViews.find((item) => item.id === nextDefault) ?? nextViews[0];
+        if (fallback) applyView(fallback);
+      }
+      onRefreshRef.current();
+      return true;
+    } catch (err) {
+      toast.show("Could not delete the view", { tone: "error", detail: String(err) });
+      return false;
+    }
+  };
+
+  const handleSetDefaultView = async (viewId: string): Promise<boolean> => {
+    try {
+      await WorkspaceService.setDefaultView(databaseRef.current.id, viewId);
+      defaultViewIdRef.current = viewId;
+      setDefaultViewId(viewId);
+      onRefreshRef.current();
+      return true;
+    } catch (err) {
+      toast.show("Could not set the default view", { tone: "error", detail: String(err) });
+      return false;
+    }
+  };
+
+  const persistLocalState = () => {
+    const databaseId = databaseRef.current.id;
+    const ui = loadDatabaseUIState(databaseId);
+    saveDatabaseUIState(databaseId, {
+      ...ui,
+      activeViewId: activeViewIdRef.current,
+      search: globalFilterRef.current,
+      columnWidths: {
+        ...ui.columnWidths,
+        [activeViewIdRef.current]: columnSizingRef.current,
+      },
+    });
+  };
+
+  const handleColumnFiltersChange: OnChangeFn<ColumnFiltersState> = (updater) => {
+    const next =
+      typeof updater === "function" ? updater(columnFiltersRef.current) : updater;
+    columnFiltersRef.current = next;
+    setColumnFilters(next);
+    scheduleViewSave(next, sortingRef.current);
+  };
+
+  const handleSortingChange: OnChangeFn<SortingState> = (updater) => {
+    const next = typeof updater === "function" ? updater(sortingRef.current) : updater;
+    sortingRef.current = next;
+    setSorting(next);
+    scheduleViewSave(columnFiltersRef.current, next);
+  };
+
+  const handleColumnSizingChange: OnChangeFn<ColumnSizingState> = (updater) => {
+    const next =
+      typeof updater === "function" ? updater(columnSizingRef.current) : updater;
+    columnSizingRef.current = next;
+    setColumnSizing(next);
+    const databaseId = databaseRef.current.id;
+    const viewId = activeViewIdRef.current;
+    if (widthTimer.current) window.clearTimeout(widthTimer.current);
+    widthTimer.current = window.setTimeout(() => {
+      const ui = loadDatabaseUIState(databaseId);
+      saveDatabaseUIState(databaseId, {
+        ...ui,
+        columnWidths: { ...ui.columnWidths, [viewId]: next },
+      });
+    }, 250);
+  };
+
+  const danglingWarningKey = activeNormalized.dropped.length
+    ? `${database.id}:${activeView.id}:${[...activeNormalized.dropped].sort().join("|")}`
+    : null;
+  const warningKey = conditionNotice?.key ?? danglingWarningKey;
+  const warningMessage =
+    conditionNotice?.message ?? "Some view conditions referenced deleted columns.";
+
+  const handleClearWarning = () => {
+    const columns = databaseRef.current.columns;
+    const originalViews = viewsRef.current;
+    const cleanedViews = originalViews.map((view) => normalizeView(view, columns).view);
+    commitViews(cleanedViews);
+    for (const cleaned of cleanedViews) {
+      const original = originalViews.find((view) => view.id === cleaned.id);
+      if (original && !sameViewConditions(original, cleaned)) {
+        void WorkspaceService.updateView(databaseRef.current.id, cleaned).catch((err) => {
+          toast.show("Could not clear the view condition", {
+            tone: "error",
+            detail: String(err),
+          });
+        });
+      }
+    }
+    const nextFilters = normalizeColumnFilters(columnFiltersRef.current, columns);
+    columnFiltersRef.current = nextFilters;
+    setColumnFilters(nextFilters);
+    const nextSorting = normalizeSorting(sortingRef.current, columns);
+    sortingRef.current = nextSorting;
+    setSorting(nextSorting);
+    setDismissedWarning(warningKey);
+    setConditionNotice(null);
+  };
+
+  const flushPendingSaveRef = useRef(flushPendingSave);
+  flushPendingSaveRef.current = flushPendingSave;
+  const persistLocalStateRef = useRef(persistLocalState);
+  persistLocalStateRef.current = persistLocalState;
+
+  useEffect(
+    () => () => {
+      flushPendingSaveRef.current();
+      persistLocalStateRef.current();
+      if (widthTimer.current) window.clearTimeout(widthTimer.current);
+    },
+    [],
+  );
+
+  const lastDatabaseId = useRef(database.id);
+  useEffect(() => {
+    if (lastDatabaseId.current === database.id) return;
+    lastDatabaseId.current = database.id;
+    cancelPendingSave();
+    const nextViews = effectiveViews(database);
+    const ui = loadDatabaseUIState(database.id);
+    commitViews(nextViews);
+    const nextDefault = database.defaultViewId || nextViews[0]?.id || "";
+    defaultViewIdRef.current = nextDefault;
+    setDefaultViewId(nextDefault);
+    const nextActiveId = resolveActiveViewId(nextViews, database.defaultViewId, ui.activeViewId);
+    const nextActive = nextViews.find((view) => view.id === nextActiveId) ?? nextViews[0];
+    if (nextActive) applyView(nextActive);
+    globalFilterRef.current = ui.search;
+    setGlobalFilter(ui.search);
+    setDismissedWarning(null);
+    setConditionNotice(null);
+    setFiltersOpen(false);
+  }, [database.id]);
+
+  useEffect(() => {
+    const nextViews = effectiveViews(database);
+    commitViews(nextViews);
+    const nextDefault =
+      database.defaultViewId && nextViews.some((view) => view.id === database.defaultViewId)
+        ? database.defaultViewId
+        : (nextViews[0]?.id ?? "");
+    defaultViewIdRef.current = nextDefault;
+    setDefaultViewId(nextDefault);
+    if (!nextViews.some((view) => view.id === activeViewIdRef.current)) {
+      const fallback = nextViews.find((view) => view.id === nextDefault) ?? nextViews[0];
+      if (fallback) applyView(fallback);
+    }
+  }, [database.views, database.defaultViewId]);
+
+  useEffect(() => {
+    const nextFilters = normalizeColumnFilters(columnFiltersRef.current, database.columns);
+    if (JSON.stringify(nextFilters) !== JSON.stringify(columnFiltersRef.current)) {
+      columnFiltersRef.current = nextFilters;
+      setColumnFilters(nextFilters);
+    }
+    const nextSorting = normalizeSorting(sortingRef.current, database.columns);
+    if (JSON.stringify(nextSorting) !== JSON.stringify(sortingRef.current)) {
+      sortingRef.current = nextSorting;
+      setSorting(nextSorting);
+    }
+  }, [database.columns]);
+
+  useEffect(() => {
+    const databaseId = database.id;
+    const timer = window.setTimeout(() => {
+      const ui = loadDatabaseUIState(databaseId);
+      saveDatabaseUIState(databaseId, { ...ui, search: globalFilter });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [globalFilter, database.id]);
 
   const handleUpdateRowProperty = async (row: DatabaseRow, columnId: string, val: unknown) => {
     const currentProps = { ...parseProps(row), [columnId]: val };
@@ -157,19 +564,68 @@ export function DatabaseView({
     onRefresh();
   };
 
-  const patchColumn = async (colId: string, patch: Partial<MyGoColumnDef>) => {
-    const updatedCols = database.columns.map((c) => (c.id === colId ? { ...c, ...patch } : c));
-    await WorkspaceService.updateDatabaseColumns(database.id, updatedCols);
-    onRefresh();
+  const patchColumn = async (
+    colId: string,
+    patch: Partial<MyGoColumnDef>,
+  ): Promise<boolean> => {
+    try {
+      const updatedCols = databaseRef.current.columns.map((column) =>
+        column.id === colId ? { ...column, ...patch } : column,
+      );
+      await WorkspaceService.updateDatabaseColumns(databaseRef.current.id, updatedCols);
+      commitViews(viewsRef.current.map((view) => normalizeView(view, updatedCols).view));
+      const nextFilters = normalizeColumnFilters(columnFiltersRef.current, updatedCols);
+      if (JSON.stringify(nextFilters) !== JSON.stringify(columnFiltersRef.current)) {
+        columnFiltersRef.current = nextFilters;
+        setColumnFilters(nextFilters);
+      }
+      const nextSorting = normalizeSorting(sortingRef.current, updatedCols);
+      if (JSON.stringify(nextSorting) !== JSON.stringify(sortingRef.current)) {
+        sortingRef.current = nextSorting;
+        setSorting(nextSorting);
+      }
+      onRefreshRef.current();
+      return true;
+    } catch (err) {
+      toast.show("Could not update the property", { tone: "error", detail: String(err) });
+      return false;
+    }
   };
 
   const handleDeleteColumn = async (colId: string) => {
-    await WorkspaceService.updateDatabaseColumns(
-      database.id,
-      database.columns.filter((c) => c.id !== colId),
-    );
+    // A pending filter save would resurrect the column reference after cleanup.
+    cancelPendingSave();
+    const columns = databaseRef.current.columns;
+    const nextColumns = columns.filter((column) => column.id !== colId);
+    const referenced =
+      viewsRef.current.some((view) => viewReferencesColumn(view, colId)) ||
+      columnFiltersRef.current.some((filter) => filter.id === colId) ||
+      sortingRef.current.some((sort) => sort.id === colId);
+    try {
+      await WorkspaceService.updateDatabaseColumns(databaseRef.current.id, nextColumns);
+    } catch (err) {
+      toast.show("Could not delete the property", { tone: "error", detail: String(err) });
+      return;
+    }
+    commitViews(viewsRef.current.map((view) => normalizeView(view, nextColumns).view));
+    const nextFilters = normalizeColumnFilters(columnFiltersRef.current, nextColumns);
+    columnFiltersRef.current = nextFilters;
+    setColumnFilters(nextFilters);
+    const nextSorting = normalizeSorting(sortingRef.current, nextColumns);
+    sortingRef.current = nextSorting;
+    setSorting(nextSorting);
+    const nextSizing = { ...columnSizingRef.current };
+    delete nextSizing[colId];
+    columnSizingRef.current = nextSizing;
+    setColumnSizing(nextSizing);
+    if (referenced) {
+      setConditionNotice({
+        key: `column:${colId}:${Date.now()}`,
+        message: "Some view conditions referenced deleted columns.",
+      });
+    }
     setEditingColumn(null);
-    onRefresh();
+    onRefreshRef.current();
   };
 
   const handleRenameColumn = async (colId: string, name: string) => {
@@ -197,7 +653,27 @@ export function DatabaseView({
   };
 
   const handleDeleteOption = async (col: MyGoColumnDef, optionId: string) => {
-    await patchColumn(col.id, { options: (col.options ?? []).filter((o) => o.id !== optionId) });
+    // Same race as column deletion: cancel the debounce before pruning.
+    cancelPendingSave();
+    const referenced =
+      columnFiltersRef.current.some(
+        (filter) =>
+          filter.id === col.id && readTableFilterValue(filter.value, col)?.value === optionId,
+      ) ||
+      viewsRef.current.some((view) =>
+        (view.filters ?? []).some(
+          (filter) => filter.columnId === col.id && filter.value === optionId,
+        ),
+      );
+    const updated = await patchColumn(col.id, {
+      options: (col.options ?? []).filter((option) => option.id !== optionId),
+    });
+    if (updated && referenced) {
+      setConditionNotice({
+        key: `option:${col.id}:${optionId}:${Date.now()}`,
+        message: "Some view conditions referenced a deleted option.",
+      });
+    }
   };
 
   // Build TanStack Table column definitions. Every column has an accessor so
@@ -206,7 +682,9 @@ export function DatabaseView({
     const cols: TanStackColumnDef<DatabaseRow>[] = [
       {
         id: "title",
+        size: 340,
         accessorFn: (row) => row.title,
+        filterFn: filterByViewValue,
         header: () => (
           <div className="flex items-center gap-1.5">
             <Type className="h-3 w-3 shrink-0" />
@@ -254,9 +732,12 @@ export function DatabaseView({
           size: col.type === "checkbox" ? 88 : col.type === "date" ? 148 : 180,
           // Every column cycles ascending first, like Notion.
           sortDescFirst: false,
-          accessorFn: (row) => parseProps(row)[col.id] ?? "",
+          accessorFn: (row) => {
+            const value = parseProps(row)[col.id];
+            return col.type === "checkbox" ? Boolean(value) : (value ?? "");
+          },
           sortingFn: col.type === "number" ? "basic" : col.type === "checkbox" ? "basic" : "alphanumeric",
-          filterFn: col.type === "checkbox" ? "equals" : "includesString",
+          filterFn: filterByViewValue,
           header: () => (
             <div className="relative flex items-center gap-1.5">
               <Icon className="h-3 w-3 shrink-0" />
@@ -316,6 +797,7 @@ export function DatabaseView({
         </div>
       ),
       size: 40,
+      enableResizing: false,
     });
 
     return cols;
@@ -324,16 +806,19 @@ export function DatabaseView({
   const table = useReactTable({
     data: rows,
     columns,
-    state: { sorting, columnFilters, globalFilter },
-    onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
+    state: { sorting, columnFilters, globalFilter, columnSizing },
+    onSortingChange: handleSortingChange,
+    onColumnFiltersChange: handleColumnFiltersChange,
     onGlobalFilterChange: setGlobalFilter,
+    onColumnSizingChange: handleColumnSizingChange,
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
   });
 
-  const activeFilters = columnFilters.filter((f) => f.value !== "" && f.value != null).length;
+  const activeFilters = columnFilters.filter((filter) => filterValueIsActive(filter.value)).length;
   const headerGroup = table.getHeaderGroups()[0];
 
   return (
@@ -385,6 +870,39 @@ export function DatabaseView({
             ))}
         </div>
 
+        <ViewTabs
+          views={views}
+          activeViewId={activeView.id}
+          defaultViewId={defaultViewId}
+          onSelect={handleSelectView}
+          onCreate={handleCreateView}
+          onRename={handleRenameView}
+          onDelete={handleDeleteView}
+          onSetDefault={handleSetDefaultView}
+        />
+
+        {warningKey && warningKey !== dismissedWarning && (
+          <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--background-subtle)] px-2.5 py-1.5 text-[11.5px] text-[var(--foreground-soft)]">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--danger)]" />
+            <span className="min-w-0 flex-1">{warningMessage}</span>
+            <button
+              type="button"
+              onClick={handleClearWarning}
+              className="rounded-[var(--radius-sm)] px-1.5 py-0.5 font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--sidebar-hover)]"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedWarning(warningKey)}
+              title="Dismiss"
+              className="shrink-0 rounded-[3px] p-0.5 text-[var(--muted-faint)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="flex w-full max-w-[15rem] items-center gap-1.5 rounded-[var(--radius-md)] border border-transparent bg-[var(--background-subtle)] px-2 py-[5px] transition-colors focus-within:border-[var(--border-strong)] focus-within:bg-[var(--background)]">
@@ -399,10 +917,7 @@ export function DatabaseView({
             </div>
             <button
               type="button"
-              onClick={() => {
-                setFiltersOpen((v) => !v);
-                if (filtersOpen) setColumnFilters([]);
-              }}
+              onClick={() => setFiltersOpen((open) => !open)}
               className={`flex items-center gap-1 rounded-[var(--radius-md)] border px-2 py-1 text-[12px] font-medium transition-colors ${
                 activeFilters > 0 || filtersOpen
                   ? "border-[var(--accent)] text-[var(--foreground)]"
@@ -415,7 +930,7 @@ export function DatabaseView({
             {sorting.length > 0 && (
               <button
                 type="button"
-                onClick={() => setSorting([])}
+                onClick={() => handleSortingChange([])}
                 title="Clear sort"
                 className="flex items-center gap-1 rounded-[var(--radius-md)] px-1.5 py-1 text-[11px] text-[var(--muted)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
               >
@@ -497,19 +1012,9 @@ export function DatabaseView({
         <div className="overflow-x-auto">
           <table className="w-full table-fixed border-collapse text-left text-[12.5px]">
             <colgroup>
-              <col style={{ width: "34%" }} />
-              {database.columns
-                .filter((c) => c.id !== "title")
-                .map((col) => (
-                  <col
-                    key={col.id}
-                    style={{
-                      width:
-                        col.type === "checkbox" ? "76px" : col.type === "date" ? "148px" : "170px",
-                    }}
-                  />
-                ))}
-              <col style={{ width: "44px" }} />
+              {table.getVisibleLeafColumns().map((column) => (
+                <col key={column.id} style={{ width: column.getSize() }} />
+              ))}
             </colgroup>
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (
@@ -523,7 +1028,7 @@ export function DatabaseView({
                     return (
                       <th
                         key={header.id}
-                        className="group/th border-r border-[var(--border)] px-2.5 py-2 font-normal last:border-r-0 select-none"
+                        className="group/th relative border-r border-[var(--border)] px-2.5 py-2 font-normal last:border-r-0 select-none"
                       >
                         <div
                           onClick={header.column.getToggleSortingHandler()}
@@ -546,6 +1051,18 @@ export function DatabaseView({
                             </span>
                           )}
                         </div>
+                        {header.column.getCanResize() && (
+                          <div
+                            onMouseDown={header.getResizeHandler()}
+                            onTouchStart={header.getResizeHandler()}
+                            onClick={(event) => event.stopPropagation()}
+                            className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize touch-none select-none transition-colors ${
+                              header.column.getIsResizing()
+                                ? "bg-[var(--accent)]"
+                                : "bg-transparent hover:bg-[var(--accent)]/40"
+                            }`}
+                          />
+                        )}
                       </th>
                     );
                   })}
@@ -555,7 +1072,8 @@ export function DatabaseView({
                 <tr className="border-b border-[var(--border)] bg-[var(--background)]">
                   {headerGroup.headers.map((header) => {
                     const col = database.columns.find((c) => c.id === header.column.id);
-                    const filterValue = (header.column.getFilterValue() as string) ?? "";
+                    const filterValue = readTableFilterValue(header.column.getFilterValue(), col);
+                    const operator = filterValue?.operator ?? defaultFilterOperator(col);
                     return (
                       <th
                         key={header.id}
@@ -563,8 +1081,14 @@ export function DatabaseView({
                       >
                         {header.column.id === "actions" ? null : col?.type === "select" ? (
                           <select
-                            value={filterValue}
-                            onChange={(e) => header.column.setFilterValue(e.target.value)}
+                            value={filterValue?.value ?? ""}
+                            onChange={(event) =>
+                              header.column.setFilterValue(
+                                event.target.value === ""
+                                  ? undefined
+                                  : { operator: "equals", value: event.target.value },
+                              )
+                            }
                             className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
                           >
                             <option value="">Any</option>
@@ -576,10 +1100,12 @@ export function DatabaseView({
                           </select>
                         ) : col?.type === "checkbox" ? (
                           <select
-                            value={filterValue}
-                            onChange={(e) =>
+                            value={filterValue?.value ?? ""}
+                            onChange={(event) =>
                               header.column.setFilterValue(
-                                e.target.value === "" ? undefined : e.target.value === "true",
+                                event.target.value === ""
+                                  ? undefined
+                                  : { operator: "equals", value: event.target.value },
                               )
                             }
                             className="w-full cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
@@ -588,14 +1114,40 @@ export function DatabaseView({
                             <option value="true">Checked</option>
                             <option value="false">Unchecked</option>
                           </select>
+                        ) : operator === "is_empty" || operator === "is_not_empty" ? (
+                          <div className="flex items-center justify-between gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] text-[var(--foreground-soft)]">
+                            <span className="truncate">
+                              {operator === "is_empty" ? "Is empty" : "Is not empty"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => header.column.setFilterValue(undefined)}
+                              title="Clear condition"
+                              className="shrink-0 rounded-[2px] p-0.5 text-[var(--muted-faint)] transition-colors hover:text-[var(--foreground)]"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
                         ) : (
-                          <input
-                            type="text"
-                            value={filterValue}
-                            onChange={(e) => header.column.setFilterValue(e.target.value)}
-                            placeholder="Filter…"
-                            className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] outline-none focus:border-[var(--accent)] placeholder:text-[var(--muted-faint)]"
-                          />
+                          <div className="flex items-center gap-1">
+                            {(operator === "gt" || operator === "lt") && (
+                              <span className="shrink-0 text-[10px] text-[var(--muted)]">
+                                {operator === "gt" ? ">" : "<"}
+                              </span>
+                            )}
+                            <input
+                              type="text"
+                              value={filterValue?.value ?? ""}
+                              onChange={(event) =>
+                                header.column.setFilterValue({
+                                  operator,
+                                  value: event.target.value,
+                                })
+                              }
+                              placeholder="Filter…"
+                              className="w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] outline-none focus:border-[var(--accent)] placeholder:text-[var(--muted-faint)]"
+                            />
+                          </div>
                         )}
                       </th>
                     );

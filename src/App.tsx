@@ -268,6 +268,7 @@ export function App() {
           {view.kind === "database" && activeDatabase && (
             <div className="mx-auto w-full max-w-5xl px-8 py-10">
               <DatabaseView
+                key={activeDatabase.id}
                 database={activeDatabase}
                 rows={databaseRows}
                 onOpenRow={(id) =>

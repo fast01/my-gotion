@@ -37,12 +37,14 @@ type ColumnDef struct {
 
 // DatabaseDoc represents a multi-dimensional table definition stored on disk.
 type DatabaseDoc struct {
-	ID        string      `json:"id"`
-	Title     string      `json:"title"`
-	Columns   []ColumnDef `json:"columns"`
-	RowIDs    []string    `json:"rowIds"`
-	CreatedAt int64       `json:"createdAt"`
-	UpdatedAt int64       `json:"updatedAt"`
+	ID            string         `json:"id"`
+	Title         string         `json:"title"`
+	Columns       []ColumnDef    `json:"columns"`
+	Views         []DatabaseView `json:"views,omitempty"`
+	DefaultViewID string         `json:"defaultViewId,omitempty"`
+	RowIDs        []string       `json:"rowIds"`
+	CreatedAt     int64          `json:"createdAt"`
+	UpdatedAt     int64          `json:"updatedAt"`
 }
 
 // DatabaseRow represents an individual row entry in a database.
