@@ -6,38 +6,38 @@
     {
       "number": "6",
       "name": "数据便携与备份",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "7",
       "name": "数据库保存视图与视图管理",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "8",
       "name": "进阶数据库视图渲染",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "9",
       "name": "编辑器进阶块 — Schema 守卫与轻量节点",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "10",
       "name": "编辑器进阶块 — 重型与同步块",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "11",
       "name": "组织效率与多工作区",
-      "status": "pending"
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd:discuss-phase",
-    "label": "Discuss the first phase",
-    "reason": "Project initialized — plan your first phase"
+    "command": "/gsd:progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-10-18T00:27:55.088Z"
+  "updated_at": "2026-10-18T02:34:18.744Z"
 }

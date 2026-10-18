@@ -1,5 +1,20 @@
 # Milestones: MyGotion
 
+## v1.1 — 能力补齐 (Shipped 2026-10-18)
+
+- **Goal**: 在方案 4 基线上补齐数据便携、数据库多视图、进阶编辑块与组织效率。
+- **Phases**:
+  - Phase 6: 数据便携与备份
+  - Phase 7: 数据库保存视图与视图管理
+  - Phase 8: 进阶数据库视图渲染
+  - Phase 9: 编辑器进阶块 — Schema 守卫与轻量节点
+  - Phase 10: 编辑器进阶块 — 重型与同步块
+  - Phase 11: 组织效率与多工作区
+- **Metrics**: 6/6 phases, 12/12 plans, 26/26 requirements satisfied.
+- **Archive**: `.planning/milestones/v1.1-ROADMAP.md`, `.planning/milestones/v1.1-REQUIREMENTS.md`, `.planning/milestones/v1.1-MILESTONE-AUDIT.md`.
+
+---
+
 ## Completed Milestones
 
 ### v1.0 — Core Release (Shipped 2026-10-17)
