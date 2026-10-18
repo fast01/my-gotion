@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
+import type { Editor as TiptapEditor, JSONContent, Range } from "@tiptap/core";
 import type { SuggestionKeyDownProps } from "@tiptap/suggestion";
-import { getEditorExtensions } from "./extensions";
+import { getEditorExtensions, ensureHeadingIds } from "./extensions";
 import { createSlashSuggestionExtension, SuggestionState } from "./suggestion";
-import { SlashCommandMenu, CommandItem } from "./SlashCommandMenu";
+import { SlashCommandMenu, CommandItem, setInsertDialogListener, type InsertDialogRequest } from "./SlashCommandMenu";
 import { BlockHandle } from "./BlockHandle";
 import { BubbleToolbar } from "./BubbleToolbar";
 import { TableControls } from "./TableControls";
@@ -15,10 +16,19 @@ import {
   type PageLinkItem,
   type PageLinkSuggestionState,
 } from "./pageLinkSuggestion";
+import {
+  formatMentionDate,
+  insertMention,
+  MentionMenu,
+  type MentionItem,
+  type MentionSuggestionState,
+} from "./MentionNode";
+import { BookmarkInsertDialog, type LinkCardAttrs } from "./BookmarkNode";
+import { CURRENT_SCHEMA_VERSION, protectUnknown, schemaTypesFromExtensions } from "./schemaGuard";
 import { WorkspaceService, events } from "../../mygo";
 import { useToast } from "../ui/Toast";
 import { useAutoSave } from "../../hooks/useAutoSave";
-import { Check, Loader2, AlertCircle } from "lucide-react";
+import { Check, Loader2, AlertCircle, X } from "lucide-react";
 import "./editor.css";
 
 interface EditorProps {
@@ -33,6 +43,8 @@ interface EditorProps {
   /** Page cover: a CSS gradient. */
   cover?: string;
   onMetaChange?: (icon: string, cover: string) => void;
+  /** Version of the persisted block schema this page was written with. */
+  schemaVersion?: number;
 }
 
 export function Editor({
@@ -44,16 +56,33 @@ export function Editor({
   icon,
   cover,
   onMetaChange,
+  schemaVersion,
 }: EditorProps) {
   const [suggestionState, setSuggestionState] = useState<SuggestionState | null>(null);
   const [pageLinkState, setPageLinkState] = useState<PageLinkSuggestionState | null>(null);
+  const [mentionState, setMentionState] = useState<MentionSuggestionState | null>(null);
+  const [insertDialog, setInsertDialog] = useState<InsertDialogRequest | null>(null);
+  const [versionBannerDismissed, setVersionBannerDismissed] = useState(false);
   const onNavigatePageRef = useRef(onNavigatePage);
   onNavigatePageRef.current = onNavigatePage;
   const onKeyDownRef = useRef<((props: SuggestionKeyDownProps) => boolean) | null>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<TiptapEditor | null>(null);
 
   const extensions = useMemo(() => {
-    const baseExtensions = getEditorExtensions({ onNavigatePage: (id) => onNavigatePageRef.current?.(id) });
+    const baseExtensions = getEditorExtensions({
+      onNavigatePage: (id) => onNavigatePageRef.current?.(id),
+      onMentionStateChange: setMentionState,
+      onMentionRequestDate: () => {
+        setMentionState((prev) => (prev ? { ...prev, pickOpen: true } : prev));
+      },
+      onMentionSelect: (item: MentionItem, range: Range) => {
+        const activeEditor = editorRef.current;
+        if (!activeEditor) return;
+        insertMention(activeEditor, range, item);
+        setMentionState(null);
+      },
+    });
     const slashExtension = createSlashSuggestionExtension({
       onStateChange: (stateOrFn) => {
         setSuggestionState(stateOrFn);
@@ -64,34 +93,35 @@ export function Editor({
     return [...baseExtensions, slashExtension, pageLinkExtension];
   }, []);
 
+  const schemaTypes = useMemo(() => schemaTypesFromExtensions(extensions), [extensions]);
+
   const parsedInitialContent = useMemo(() => {
+    let parsed: unknown;
     if (!initialContent) {
-      return {
-        type: "doc",
-        content: [
-          {
-            type: "paragraph",
-          },
-        ],
-      };
-    }
-    if (typeof initialContent === "string") {
+      parsed = { type: "doc", content: [{ type: "paragraph" }] };
+    } else if (typeof initialContent === "string") {
       try {
-        return JSON.parse(initialContent);
+        parsed = JSON.parse(initialContent);
       } catch {
-        return {
+        parsed = {
           type: "doc",
           content: [{ type: "paragraph", content: [{ type: "text", text: initialContent }] }],
         };
       }
+    } else {
+      parsed = initialContent;
     }
-    return initialContent;
-  }, [initialContent]);
+    return protectUnknown(parsed, schemaTypes) as JSONContent;
+  }, [initialContent, schemaTypes]);
 
   const editor = useEditor({
     extensions,
     content: parsedInitialContent,
     autofocus: false,
+    onCreate: ({ editor: createdEditor }) => {
+      editorRef.current = createdEditor;
+      ensureHeadingIds(createdEditor);
+    },
     editorProps: {
       attributes: {
         class: "prose dark:prose-invert max-w-none focus:outline-none min-h-[300px] text-sm",
@@ -175,10 +205,13 @@ export function Editor({
     },
   });
 
+  editorRef.current = editor;
+
   // Re-sync editor content when switching pages
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     editor.commands.setContent(parsedInitialContent);
+    ensureHeadingIds(editor);
   }, [pageId, editor, parsedInitialContent]);
 
   const { saveStatus } = useAutoSave(pageId, editor);
@@ -203,15 +236,19 @@ export function Editor({
       try {
         const doc = await WorkspaceService.getPage(pageId);
         if (!doc?.blocks) return;
-        const next = JSON.stringify(doc.blocks);
+        const protectedBlocks = protectUnknown(doc.blocks, schemaTypes);
+        const next = JSON.stringify(protectedBlocks);
         if (next === JSON.stringify(editor.getJSON())) return;
-        editor.commands.setContent(JSON.parse(next), { emitUpdate: false });
+        editor.commands.setContent(protectedBlocks as JSONContent, { emitUpdate: false });
+        ensureHeadingIds(editor);
       } catch {
         // The page may have been trashed or purged; the tree already reflects it.
       }
     });
     return off;
-  }, [editor, pageId, toast]);
+  }, [editor, pageId, toast, schemaTypes]);
+
+  useEffect(() => setInsertDialogListener(setInsertDialog), []);
 
   const handleSelectCommand = (item: CommandItem) => {
     if (editor && suggestionState?.range) {
@@ -227,12 +264,61 @@ export function Editor({
     }
   };
 
+  const handleSelectMention = (item: MentionItem) => {
+    if (!editor || !mentionState) return;
+    if (item.kind === "pick") {
+      setMentionState((prev) => (prev ? { ...prev, pickOpen: true } : prev));
+      return;
+    }
+    insertMention(editor, mentionState.range, item);
+    setMentionState(null);
+  };
+
+  const handlePickMentionDate = (isoDate: string) => {
+    if (!editor || !mentionState) return;
+    insertMention(editor, mentionState.range, {
+      kind: "date",
+      date: isoDate,
+      label: formatMentionDate(isoDate),
+    });
+    setMentionState(null);
+  };
+
+  const handleInsertDialogSubmit = (attrs: LinkCardAttrs) => {
+    if (!insertDialog) return;
+    insertDialog.editor
+      .chain()
+      .focus()
+      .deleteRange(insertDialog.range)
+      .insertContent({ type: insertDialog.kind, attrs })
+      .run();
+    setInsertDialog(null);
+  };
+
+  const showVersionBanner =
+    !versionBannerDismissed && (schemaVersion ?? 1) > CURRENT_SCHEMA_VERSION;
+
   return (
     <div className="relative w-full" ref={editorContainerRef}>
+      {showVersionBanner && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--warning)] bg-[var(--background-subtle)] px-3 py-2">
+          <div className="flex items-start gap-2 text-[12px] leading-relaxed text-[var(--foreground-soft)]">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
+            <span>This page was created by a newer version; unknown blocks are read-only.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVersionBannerDismissed(true)}
+            className="rounded-[var(--radius-sm)] p-0.5 text-[var(--muted)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+            aria-label="Dismiss"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {onMetaChange && (
         <PageCover icon={icon} cover={cover} onChange={onMetaChange} />
       )}
-
       <div className="group/page mb-6 flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-2">
           {onMetaChange && <PageIconPicker icon={icon} cover={cover} onChange={onMetaChange} />}
@@ -276,6 +362,23 @@ export function Editor({
 
       {pageLinkState && editor && (
         <PageLinkMenu state={pageLinkState} onSelect={handleSelectPageLink} onClose={() => setPageLinkState(null)} />
+      )}
+
+      {mentionState && editor && (
+        <MentionMenu
+          state={mentionState}
+          onSelect={handleSelectMention}
+          onPickDate={handlePickMentionDate}
+          onClose={() => setMentionState(null)}
+        />
+      )}
+
+      {insertDialog && (
+        <BookmarkInsertDialog
+          kind={insertDialog.kind}
+          onCancel={() => setInsertDialog(null)}
+          onSubmit={handleInsertDialogSubmit}
+        />
       )}
     </div>
   );

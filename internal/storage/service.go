@@ -23,6 +23,10 @@ var PageUpdated = mygo.NewEvent[string]("page_updated")
 // DatabaseUpdated event broadcast when database schema or rows change.
 var DatabaseUpdated = mygo.NewEvent[string]("database_updated")
 
+// SyncedBlockUpdated event broadcast when a canonical synced block document
+// changes; it carries the synced block ID.
+var SyncedBlockUpdated = mygo.NewEvent[string]("synced_block_updated")
+
 // SyncStatusChanged event broadcast when sync state changes.
 var SyncStatusChanged = mygo.NewEvent[sync.SyncStatus]("sync_status_changed")
 
@@ -51,6 +55,7 @@ type WorkspaceService struct {
 	assetStore      *fs.AssetStore
 	assetServer     *server.AssetServer
 	dbStore         *fs.DatabaseStore
+	syncedStore     *fs.SyncedBlockStore
 	syncEngine      *sync.SyncEngine
 	syncConfigStore *sync.ConfigStore
 }
@@ -87,6 +92,10 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to init database store: %w", err)
 	}
+	syncedStore, err := fs.NewSyncedBlockStore(filepath.Join(baseDir, "synced"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to init synced block store: %w", err)
+	}
 
 	syncConfigStore := sync.NewConfigStore(baseDir)
 	syncEngine := sync.NewSyncEngine(baseDir, syncConfigStore)
@@ -105,6 +114,7 @@ func NewWorkspaceService(baseDir, dbPath string) (*WorkspaceService, error) {
 		assetStore:      assetStore,
 		assetServer:     assetServer,
 		dbStore:         dbStore,
+		syncedStore:     syncedStore,
 		syncEngine:      syncEngine,
 		syncConfigStore: syncConfigStore,
 	}

@@ -299,6 +299,7 @@ export function App() {
                   pageId={activePage.id}
                   title={activePage.title}
                   initialContent={activePage.blocks}
+                  schemaVersion={activePage.schemaVersion}
                   icon={activePage.icon}
                   cover={activePage.cover}
                   onTitleChange={(newTitle) => {

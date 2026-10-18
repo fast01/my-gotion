@@ -1,5 +1,13 @@
-import { Extension, Node, mergeAttributes } from "@tiptap/core";
-import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { Extension, Node, mergeAttributes, type Editor, type Range } from "@tiptap/core";
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "@tiptap/pm/state";
+import Heading from "@tiptap/extension-heading";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -9,6 +17,17 @@ import Highlight from "@tiptap/extension-highlight";
 import Link from "@tiptap/extension-link";
 import Image from "@tiptap/extension-image";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import { UnknownBlockNode } from "./UnknownBlockNode";
+import { BookmarkNode, EmbedNode } from "./BookmarkNode";
+import { AudioNode, PdfNode, VideoNode } from "./MediaNode";
+import { ColumnListNode, ColumnNode } from "./ColumnsNode";
+import { TocNode } from "./TocNode";
+import {
+  createMentionExtension,
+  type MentionHandlers,
+  type MentionItem,
+  type MentionSuggestionState,
+} from "./MentionNode";
 import { common, createLowlight } from "lowlight";
 import { CodeBlockNode } from "./CodeBlockNode";
 import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table";
@@ -211,6 +230,267 @@ export const PageLink = Node.create<PageLinkOptions>({
 });
 
 /** Alt+Shift+ArrowUp/Down moves the top-level block(s) under the selection. */
+/* ---------------------------------------------------------------------------
+ * Schema guard placeholder
+ * ------------------------------------------------------------------------ */
+
+export const UnknownBlock = Node.create({
+  name: "unknownBlock",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      // The untouched node JSON, restored verbatim before the page is saved.
+      raw: { default: null, rendered: false },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="unknown-block"]' }];
+  },
+
+  renderHTML({ node }) {
+    const raw = node.attrs.raw as { type?: string } | null;
+    const typeName = typeof raw?.type === "string" ? raw.type : "unknown";
+    return [
+      "div",
+      { "data-type": "unknown-block", "data-unknown-type": typeName, class: "unknown-block" },
+      `Unsupported block: ${typeName}`,
+    ];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(UnknownBlockNode);
+  },
+});
+
+/* ---------------------------------------------------------------------------
+ * Table of contents
+ * ------------------------------------------------------------------------ */
+
+export const TableOfContents = Node.create({
+  name: "tableOfContents",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  parseHTML() {
+    return [{ tag: 'nav[data-type="table-of-contents"]' }];
+  },
+
+  renderHTML() {
+    return ["nav", { "data-type": "table-of-contents", class: "toc-block" }, "Table of contents"];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(TocNode);
+  },
+});
+
+const headingSlug = (text: string) =>
+  text
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
+function assignHeadingIds(state: EditorState): Transaction | null {
+  let tr: Transaction | null = null;
+  const used = new Set<string>();
+  state.doc.descendants((node, pos) => {
+    if (node.type.name !== "heading") return;
+    const existing = typeof node.attrs.id === "string" ? node.attrs.id : "";
+    let id = existing && !used.has(existing) ? existing : "";
+    if (!id) {
+      const base = headingSlug(node.textContent) || "section";
+      id = base;
+      let suffix = 2;
+      while (used.has(id)) id = `${base}-${suffix++}`;
+      if (!tr) tr = state.tr;
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, id });
+    }
+    used.add(id);
+  });
+  return tr;
+}
+
+/** Assigns ids to headings that predate the anchor attribute. */
+export function ensureHeadingIds(editor: Editor) {
+  const tr = assignHeadingIds(editor.state);
+  if (tr) editor.view.dispatch(tr);
+}
+
+const HeadingIds = Extension.create({
+  name: "headingIds",
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("headingIds"),
+        appendTransaction: (transactions, _oldState, newState) =>
+          transactions.some((transaction) => transaction.docChanged) ? assignHeadingIds(newState) : null,
+      }),
+    ];
+  },
+});
+
+export const HeadingWithIds = Heading.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      id: {
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute("id"),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.id ? { id: attributes.id } : {},
+      },
+    };
+  },
+}).configure({ levels: [1, 2, 3] });
+
+/* ---------------------------------------------------------------------------
+ * Bookmarks and embeds
+ * ------------------------------------------------------------------------ */
+
+const linkCardAttributes = () => ({
+  url: { default: "", rendered: false },
+  title: { default: "", rendered: false },
+  description: { default: "", rendered: false },
+  icon: { default: "", rendered: false },
+});
+
+export const Bookmark = Node.create({
+  name: "bookmark",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  addAttributes: linkCardAttributes,
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="bookmark"]' }];
+  },
+
+  renderHTML() {
+    return ["div", { "data-type": "bookmark", class: "bookmark-block" }];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(BookmarkNode);
+  },
+});
+
+export const Embed = Node.create({
+  name: "embed",
+  group: "block",
+  atom: true,
+  selectable: true,
+
+  addAttributes: linkCardAttributes,
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="embed"]' }];
+  },
+
+  renderHTML() {
+    return ["div", { "data-type": "embed", class: "embed-block" }];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(EmbedNode);
+  },
+});
+
+/* ---------------------------------------------------------------------------
+ * Media blocks
+ * ------------------------------------------------------------------------ */
+
+function createMediaNode(
+  name: "pdf" | "video" | "audio",
+  component: Parameters<typeof ReactNodeViewRenderer>[0],
+) {
+  return Node.create({
+    name,
+    group: "block",
+    atom: true,
+    selectable: true,
+
+    addAttributes() {
+      return {
+        src: { default: "" },
+        name: { default: "" },
+      };
+    },
+
+    parseHTML() {
+      return [{ tag: `div[data-type="${name}"]` }];
+    },
+
+    renderHTML() {
+      return ["div", { "data-type": name, class: `${name}-block` }];
+    },
+
+    addNodeView() {
+      return ReactNodeViewRenderer(component);
+    },
+  });
+}
+
+export const Pdf = createMediaNode("pdf", PdfNode);
+export const Video = createMediaNode("video", VideoNode);
+export const Audio = createMediaNode("audio", AudioNode);
+
+/* ---------------------------------------------------------------------------
+ * Columns
+ * ------------------------------------------------------------------------ */
+
+export const Column = Node.create({
+  name: "column",
+  content: "block+",
+  defining: true,
+  selectable: false,
+
+  addAttributes() {
+    return {
+      width: { default: 50 },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="column"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-type": "column", class: "column" }), 0];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(ColumnNode);
+  },
+});
+
+export const ColumnList = Node.create({
+  name: "columnList",
+  group: "block",
+  content: "column+",
+  defining: true,
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="column-list"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-type": "column-list", class: "column-list" }), 0];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(ColumnListNode);
+  },
+});
+
 export const BlockMove = Extension.create({
   name: "blockMove",
 
@@ -262,17 +542,24 @@ export const BlockMove = Extension.create({
 
 export interface EditorExtensionOptions {
   onNavigatePage?: (id: string) => void;
+  onMentionStateChange?: MentionHandlers["onStateChange"];
+  onMentionRequestDate?: MentionHandlers["onRequestDate"];
+  onMentionSelect?: MentionHandlers["onSelect"];
 }
 
-export function getEditorExtensions({ onNavigatePage }: EditorExtensionOptions = {}) {
+export function getEditorExtensions({
+  onNavigatePage,
+  onMentionStateChange,
+  onMentionRequestDate,
+  onMentionSelect,
+}: EditorExtensionOptions = {}) {
   return [
     StarterKit.configure({
       codeBlock: false,
       // Link is registered below with the app's own validation.
       link: false,
-      heading: {
-        levels: [1, 2, 3],
-      },
+      // Registered below with stable anchor ids.
+      heading: false,
     }),
     TaskList,
     TaskItem.configure({
@@ -305,7 +592,24 @@ export function getEditorExtensions({ onNavigatePage }: EditorExtensionOptions =
     Toggle,
     ToggleSummary,
     ToggleContent,
+    HeadingWithIds,
+    HeadingIds,
     PageLink.configure({ onNavigate: onNavigatePage }),
+    TableOfContents,
+    Bookmark,
+    Embed,
+    Pdf,
+    Video,
+    Audio,
+    ColumnList,
+    Column,
+    UnknownBlock,
+    createMentionExtension({
+      onNavigate: onNavigatePage,
+      onStateChange: onMentionStateChange ?? (() => {}),
+      onRequestDate: onMentionRequestDate ?? (() => {}),
+      onSelect: onMentionSelect ?? (() => {}),
+    }),
     BlockMove,
     Table,
     TableRow,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
 import { WorkspaceService } from "../mygo";
+import { CURRENT_SCHEMA_VERSION, restoreUnknown } from "../components/editor/schemaGuard";
 
 export type SaveStatus = "saved" | "saving" | "unsaved";
 
@@ -17,8 +18,8 @@ export function useAutoSave(pageId: string | null, editor: Editor | null) {
     if (!targetPageId) return;
     try {
       setSaveStatus("saving");
-      const json = currentEditor.getJSON();
-      await WorkspaceService.savePageContent(targetPageId, json);
+      const json = restoreUnknown(currentEditor.getJSON());
+      await WorkspaceService.savePageContent(targetPageId, CURRENT_SCHEMA_VERSION, json);
       isDirtyRef.current = false;
       setSaveStatus("saved");
     } catch (err) {

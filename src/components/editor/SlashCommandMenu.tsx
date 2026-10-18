@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from "react";
-import { Command } from "cmdk";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor, Range } from "@tiptap/core";
 import { WorkspaceService } from "../../mygo";
+import { pickAndInsertMedia, type MediaKind } from "./MediaNode";
+import { insertColumns } from "./ColumnsNode";
 import {
   Type,
   Heading1,
@@ -18,14 +19,45 @@ import {
   ImageIcon,
   Table as TableIcon,
   ChevronRight,
+  FileText,
+  Video,
+  Music,
+  Bookmark,
+  Globe,
+  ListTree,
+  Columns3,
 } from "lucide-react";
 
 export interface CommandItem {
   title: string;
   description: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** Menu section: Basic, Media or Advanced. */
+  group?: "Basic" | "Media" | "Advanced";
   command: (editor: Editor, range: Range) => void;
 }
+
+export interface InsertDialogRequest {
+  kind: "bookmark" | "embed";
+  editor: Editor;
+  range: Range;
+}
+
+let insertDialogListener: ((request: InsertDialogRequest) => void) | null = null;
+
+/** Lets the editor own the bookmark/embed dialog without a global store. */
+export function setInsertDialogListener(listener: (request: InsertDialogRequest) => void) {
+  insertDialogListener = listener;
+  return () => {
+    if (insertDialogListener === listener) insertDialogListener = null;
+  };
+}
+
+const insertMediaAtCaret = (editor: Editor, range: Range, kind: MediaKind) => {
+  editor.chain().focus().deleteRange(range).run();
+  const { from, to } = editor.state.selection;
+  pickAndInsertMedia(editor, { from, to }, kind);
+};
 
 export const SLASH_COMMANDS: CommandItem[] = [
   {
@@ -186,6 +218,76 @@ export const SLASH_COMMANDS: CommandItem[] = [
       input.click();
     },
   },
+  {
+    title: "PDF",
+    description: "Embed a PDF document from your computer.",
+    icon: FileText,
+    group: "Media",
+    command: (editor, range) => insertMediaAtCaret(editor, range, "pdf"),
+  },
+  {
+    title: "Video",
+    description: "Upload and play a video file.",
+    icon: Video,
+    group: "Media",
+    command: (editor, range) => insertMediaAtCaret(editor, range, "video"),
+  },
+  {
+    title: "Audio",
+    description: "Upload and play an audio file.",
+    icon: Music,
+    group: "Media",
+    command: (editor, range) => insertMediaAtCaret(editor, range, "audio"),
+  },
+  {
+    title: "Bookmark",
+    description: "Save a link as a compact card.",
+    icon: Bookmark,
+    group: "Advanced",
+    command: (editor, range) => {
+      editor.chain().focus().deleteRange(range).run();
+      insertDialogListener?.({
+        kind: "bookmark",
+        editor,
+        range: { from: editor.state.selection.from, to: editor.state.selection.to },
+      });
+    },
+  },
+  {
+    title: "Embed",
+    description: "Embed a web page or link.",
+    icon: Globe,
+    group: "Advanced",
+    command: (editor, range) => {
+      editor.chain().focus().deleteRange(range).run();
+      insertDialogListener?.({
+        kind: "embed",
+        editor,
+        range: { from: editor.state.selection.from, to: editor.state.selection.to },
+      });
+    },
+  },
+  {
+    title: "Table of contents",
+    description: "List the headings in this page.",
+    icon: ListTree,
+    group: "Advanced",
+    command: (editor, range) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent([{ type: "tableOfContents" }, { type: "paragraph" }])
+        .run();
+    },
+  },
+  {
+    title: "Columns",
+    description: "Lay out content in two side-by-side columns.",
+    icon: Columns3,
+    group: "Advanced",
+    command: (editor, range) => insertColumns(editor, range, 2),
+  },
 ];
 interface SlashCommandMenuProps {
   editor: Editor;
@@ -235,37 +337,45 @@ export function SlashCommandMenu({
       }}
       className="z-50 max-h-[22rem] w-[17.5rem] select-none overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--elevated)] p-1.5 shadow-[var(--shadow-lg)]"
     >
-      <div className="px-2 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">
-        Basic blocks
-      </div>
-      <div className="space-y-px">
-        {filteredItems.map((item, idx) => {
-          const Icon = item.icon;
-          const isSelected = idx === selectedIndex;
-          return (
-            <button
-              key={item.title}
-              type="button"
-              onClick={() => onSelect(item)}
-              className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-left transition-colors ${
-                isSelected
-                  ? "bg-[var(--sidebar-hover)] text-[var(--foreground)]"
-                  : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)]">
-                <Icon className="h-3.5 w-3.5 text-[var(--muted)]" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[12.5px] font-medium leading-tight">{item.title}</span>
-                <span className="mt-0.5 block truncate text-[11px] leading-tight text-[var(--muted)]">
-                  {item.description}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {(["Basic", "Media", "Advanced"] as const).map((group) => {
+        const items = filteredItems.filter((item) => (item.group ?? "Basic") === group);
+        if (items.length === 0) return null;
+        return (
+          <div key={group}>
+            <div className="px-2 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)]">
+              {group}
+            </div>
+            <div className="space-y-px">
+              {items.map((item) => {
+                const Icon = item.icon;
+                const isSelected = filteredItems.indexOf(item) === selectedIndex;
+                return (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => onSelect(item)}
+                    className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-left transition-colors ${
+                      isSelected
+                        ? "bg-[var(--sidebar-hover)] text-[var(--foreground)]"
+                        : "text-[var(--foreground-soft)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--foreground)]"
+                    }`}
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--background)]">
+                      <Icon className="h-3.5 w-3.5 text-[var(--muted)]" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[12.5px] font-medium leading-tight">{item.title}</span>
+                      <span className="mt-0.5 block truncate text-[11px] leading-tight text-[var(--muted)]">
+                        {item.description}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

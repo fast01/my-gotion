@@ -149,6 +149,7 @@ export function RowDetailPage({
         pageId={rowId}
         title={title}
         initialContent={pageDoc?.blocks}
+        schemaVersion={pageDoc?.schemaVersion}
         onTitleChange={handleTitleChange}
       />
     </div>

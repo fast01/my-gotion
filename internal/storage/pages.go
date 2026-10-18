@@ -75,8 +75,13 @@ func (s *WorkspaceService) RenamePage(id, newTitle string) error {
 	return nil
 }
 
-// SavePageContent updates the blocks content of an existing page.
-func (s *WorkspaceService) SavePageContent(id string, blocks json.RawMessage) error {
+// SavePageContent updates the blocks content of an existing page together
+// with the editor schema version they were written with. A negative version
+// is rejected; zero means schema version 1 and stays absent on disk.
+func (s *WorkspaceService) SavePageContent(id string, schemaVersion int, blocks json.RawMessage) error {
+	if schemaVersion < 0 {
+		return fmt.Errorf("invalid schema version %d: must not be negative", schemaVersion)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -86,6 +91,7 @@ func (s *WorkspaceService) SavePageContent(id string, blocks json.RawMessage) er
 	}
 
 	doc.Blocks = blocks
+	doc.SchemaVersion = schemaVersion
 	doc.UpdatedAt = time.Now().UnixMilli()
 
 	if err := s.store.SavePage(doc); err != nil {

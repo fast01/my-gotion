@@ -32,6 +32,10 @@ type PageDoc struct {
 	// and travel with the page file during sync.
 	Properties json.RawMessage `json:"properties,omitempty"`
 	Blocks     json.RawMessage `json:"blocks,omitempty"`
+	// SchemaVersion is the editor schema the blocks were written with. Zero
+	// (and therefore an absent field) means version 1, so pages written before
+	// versioning need no rewrite.
+	SchemaVersion int `json:"schemaVersion,omitempty"`
 	// TrashedAt is the Unix-millisecond time the page was moved to the trash.
 	// Only the page that was deleted carries it; its descendants are hidden
 	// through their ancestor and keep a zero value.

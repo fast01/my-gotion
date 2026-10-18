@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -42,10 +41,29 @@ type SearchResult struct {
 	Snippet    string `json:"snippet"`
 	Kind       string `json:"kind"`
 	DatabaseID string `json:"databaseId,omitempty"`
+	// BacklinkKind is set by GetBacklinks: "link" for a pageLink node and
+	// "mention" for a page mention. Kind keeps naming the result's entity.
+	BacklinkKind string `json:"backlinkKind,omitempty"`
 }
 
-// pageLinkNodeType is the TipTap node that links to another page.
-const pageLinkNodeType = "pageLink"
+// Kinds of an edge in page_links.
+const (
+	BacklinkKindLink    = "link"
+	BacklinkKindMention = "mention"
+)
+
+// PageLink is a page referenced by document content. Kind tells an explicit
+// pageLink node apart from an @-mention of that page.
+type PageLink struct {
+	TargetID string
+	Kind     string
+}
+
+// TipTap node types the extraction understands.
+const (
+	pageLinkNodeType = "pageLink"
+	mentionNodeType  = "mention"
+)
 
 // hiddenCTE defines hidden(id): every page the trash hides, i.e. pages with a
 // trashed_at plus all of their descendants. UNION (not UNION ALL) keeps the
@@ -142,6 +160,7 @@ func NewSQLiteIndex(dbPath string) (*SQLiteIndex, error) {
 	CREATE TABLE IF NOT EXISTS page_links (
 		source_id TEXT NOT NULL,
 		target_id TEXT NOT NULL,
+		kind TEXT NOT NULL DEFAULT 'link',
 		PRIMARY KEY (source_id, target_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_links_target ON page_links(target_id);
@@ -187,13 +206,13 @@ func (idx *SQLiteIndex) SetUserVersion(v int) error {
 }
 
 // SchemaVersion is the current cache schema. Version 2 added the
-// database_views projection.
-const SchemaVersion = 2
+// database_views projection; version 3 added the kind of each page link.
+const SchemaVersion = 3
 
-// MigrateSchema records the current schema version. The projection tables
-// themselves are created idempotently when the index opens, so this only
-// marks the version; callers must run migrations of cached data (such as
-// moving row properties to disk) before calling it.
+// MigrateSchema runs the in-place column migrations older caches need and
+// records the current schema version. The projection tables themselves are
+// created idempotently when the index opens; callers must run migrations of
+// cached data (such as moving row properties to disk) before calling it.
 func (idx *SQLiteIndex) MigrateSchema() error {
 	v, err := idx.UserVersion()
 	if err != nil {
@@ -201,6 +220,14 @@ func (idx *SQLiteIndex) MigrateSchema() error {
 	}
 	if v >= SchemaVersion {
 		return nil
+	}
+	if v < 3 {
+		// Every link written before version 3 came from a pageLink node, which
+		// is exactly the default. A fresh cache already has the column.
+		if _, err := idx.db.Exec("ALTER TABLE page_links ADD COLUMN kind TEXT NOT NULL DEFAULT 'link'"); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("failed to add page link kind: %w", err)
+		}
 	}
 	return idx.SetUserVersion(SchemaVersion)
 }
@@ -282,9 +309,9 @@ func upsertFTS(tx *sql.Tx, id, title, content string) error {
 	return err
 }
 
-// ReplacePageLinks sets the pages that sourceID links to, replacing any
-// previously recorded links.
-func (idx *SQLiteIndex) ReplacePageLinks(sourceID string, targets []string) error {
+// ReplacePageLinks sets the pages that sourceID links to or mentions,
+// replacing any previously recorded links.
+func (idx *SQLiteIndex) ReplacePageLinks(sourceID string, links []PageLink) error {
 	tx, err := idx.db.Begin()
 	if err != nil {
 		return err
@@ -294,8 +321,12 @@ func (idx *SQLiteIndex) ReplacePageLinks(sourceID string, targets []string) erro
 	if _, err := tx.Exec("DELETE FROM page_links WHERE source_id = ?", sourceID); err != nil {
 		return err
 	}
-	for _, target := range targets {
-		if _, err := tx.Exec("INSERT OR IGNORE INTO page_links (source_id, target_id) VALUES (?, ?)", sourceID, target); err != nil {
+	for _, link := range links {
+		kind := link.Kind
+		if kind == "" {
+			kind = BacklinkKindLink
+		}
+		if _, err := tx.Exec("INSERT OR IGNORE INTO page_links (source_id, target_id, kind) VALUES (?, ?, ?)", sourceID, link.TargetID, kind); err != nil {
 			return err
 		}
 	}
@@ -303,10 +334,11 @@ func (idx *SQLiteIndex) ReplacePageLinks(sourceID string, targets []string) erro
 }
 
 // GetBacklinks returns the live pages and database rows whose content links to
-// pageID, most recently edited first.
+// or mentions pageID, most recently edited first. Each result records whether
+// it came from a pageLink node or a mention.
 func (idx *SQLiteIndex) GetBacklinks(pageID string) ([]SearchResult, error) {
 	rows, err := idx.db.Query(hiddenCTE+`
-		SELECT p.id, p.title, p.database_id
+		SELECT p.id, p.title, p.database_id, l.kind
 		FROM page_links l
 		JOIN pages_index p ON p.id = l.source_id
 		WHERE l.target_id = ? AND l.source_id <> l.target_id
@@ -322,7 +354,7 @@ func (idx *SQLiteIndex) GetBacklinks(pageID string) ([]SearchResult, error) {
 	for rows.Next() {
 		var res SearchResult
 		var databaseID sql.NullString
-		if err := rows.Scan(&res.ID, &res.Title, &databaseID); err != nil {
+		if err := rows.Scan(&res.ID, &res.Title, &databaseID, &res.BacklinkKind); err != nil {
 			return nil, err
 		}
 		res.Kind = KindPage
@@ -631,9 +663,11 @@ func (idx *SQLiteIndex) searchFTS(match string) ([]SearchResult, error) {
 }
 
 // ExtractContent walks TipTap JSON blocks once and returns their plain text
-// together with the IDs of the pages they link to through pageLink nodes, in
-// document order and without duplicates.
-func ExtractContent(blocks json.RawMessage) (text string, links []string) {
+// together with the pages they link to or mention, in document order and
+// without duplicate targets. Text-bearing atom nodes contribute their
+// human-readable attributes; an unknownBlock contributes the content of the
+// raw node it preserved, so text written by a newer client stays searchable.
+func ExtractContent(blocks json.RawMessage) (text string, links []PageLink) {
 	if len(blocks) == 0 {
 		return "", nil
 	}
@@ -641,32 +675,86 @@ func ExtractContent(blocks json.RawMessage) (text string, links []string) {
 	if err := json.Unmarshal(blocks, &data); err != nil {
 		return "", nil
 	}
+
 	var b strings.Builder
-	seen := make(map[string]bool)
+	writeString := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		b.WriteString(s)
+		b.WriteString(" ")
+	}
+	writeAttr := func(attrs map[string]any, key string) {
+		s, _ := attrs[key].(string)
+		writeString(s)
+	}
+
+	// An explicit pageLink outranks a mention when a document does both.
+	linkAt := make(map[string]int)
+	addLink := func(id, kind string) {
+		if id == "" || fs.ValidateID(id) != nil {
+			return
+		}
+		if i, ok := linkAt[id]; ok {
+			if kind == BacklinkKindLink {
+				links[i].Kind = kind
+			}
+			return
+		}
+		linkAt[id] = len(links)
+		links = append(links, PageLink{TargetID: id, Kind: kind})
+	}
+
 	var walk func(v any)
 	walk = func(v any) {
 		switch val := v.(type) {
 		case map[string]any:
-			if t, ok := val["text"].(string); ok {
-				b.WriteString(t)
-				b.WriteString(" ")
-			}
-			if val["type"] == pageLinkNodeType {
-				if attrs, ok := val["attrs"].(map[string]any); ok {
-					if id, ok := attrs["id"].(string); ok && !seen[id] && fs.ValidateID(id) == nil {
-						seen[id] = true
-						links = append(links, id)
+			nodeType, _ := val["type"].(string)
+			attrs, _ := val["attrs"].(map[string]any)
+			switch nodeType {
+			case "text":
+				writeAttr(val, "text")
+			case pageLinkNodeType:
+				id, _ := attrs["id"].(string)
+				addLink(id, BacklinkKindLink)
+			case mentionNodeType:
+				writeAttr(attrs, "label")
+				if kind, _ := attrs["type"].(string); kind == "page" {
+					id, _ := attrs["id"].(string)
+					addLink(id, BacklinkKindMention)
+				}
+			case "bookmark", "embed":
+				for _, key := range []string{"title", "description", "url"} {
+					writeAttr(attrs, key)
+				}
+			case "pdf", "video", "audio":
+				for _, key := range []string{"name", "title", "caption"} {
+					writeAttr(attrs, key)
+				}
+			case "mathBlock", "mathInline":
+				writeAttr(attrs, "latex")
+			case "mermaid":
+				for _, key := range []string{"code", "caption"} {
+					writeAttr(attrs, key)
+				}
+			case "unknownBlock":
+				switch raw := attrs["raw"].(type) {
+				case string:
+					var original any
+					if json.Unmarshal([]byte(raw), &original) == nil {
+						walk(original)
 					}
+				case map[string]any, []any:
+					walk(raw)
 				}
 			}
-			// Sorted keys keep the extracted text deterministic.
-			keys := make([]string, 0, len(val))
-			for k := range val {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
-				walk(val[k])
+			// Container nodes (columnList, column, toggle, lists, ...) keep
+			// their children in document order.
+			if content, ok := val["content"].([]any); ok {
+				for _, child := range content {
+					walk(child)
+				}
 			}
 		case []any:
 			for _, item := range val {
@@ -866,8 +954,8 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc, databases []fs.
 	defer rowStmt.Close()
 
 	linkStmt, err := tx.Prepare(`
-		INSERT OR IGNORE INTO page_links (source_id, target_id)
-		VALUES (?, ?);
+		INSERT OR IGNORE INTO page_links (source_id, target_id, kind)
+		VALUES (?, ?, ?);
 	`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare link insert: %w", err)
@@ -886,9 +974,13 @@ func (idx *SQLiteIndex) RebuildIndexFromDisk(pages []fs.PageDoc, databases []fs.
 		if _, err := ftsStmt.Exec(p.ID, p.Title, plainText); err != nil {
 			return fmt.Errorf("failed to insert fts %s: %w", p.ID, err)
 		}
-		for _, target := range links {
-			if _, err := linkStmt.Exec(p.ID, target); err != nil {
-				return fmt.Errorf("failed to insert link %s -> %s: %w", p.ID, target, err)
+		for _, link := range links {
+			kind := link.Kind
+			if kind == "" {
+				kind = BacklinkKindLink
+			}
+			if _, err := linkStmt.Exec(p.ID, link.TargetID, kind); err != nil {
+				return fmt.Errorf("failed to insert link %s -> %s: %w", p.ID, link.TargetID, err)
 			}
 		}
 		if p.DatabaseID != "" {

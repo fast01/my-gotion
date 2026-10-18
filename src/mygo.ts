@@ -85,6 +85,7 @@ export interface PageDoc {
   databaseId?: string;
   properties?: unknown;
   blocks?: unknown;
+  schemaVersion?: number;
   trashedAt?: number;
   createdAt: number;
   updatedAt: number;
@@ -108,6 +109,7 @@ export interface SearchResult {
   snippet: string;
   kind: string;
   databaseId?: string;
+  backlinkKind?: string;
 }
 
 export interface SelectOption {
@@ -130,6 +132,12 @@ export interface SyncStatus {
   state: SyncState;
   message: string;
   lastSyncTime: number;
+}
+
+export interface SyncedBlockDoc {
+  id: string;
+  blocks?: unknown;
+  updatedAt: number;
 }
 
 export interface SystemInfo {
@@ -202,6 +210,13 @@ export const WorkspaceService = {
     return call("WorkspaceService.CreatePage", parentID, title);
   },
   /**
+   * CreateSyncedBlock creates a canonical synced block document. Pages reference
+   * it by the returned ID and never carry its content themselves.
+   */
+  createSyncedBlock(blocks: unknown): Promise<SyncedBlockDoc | null> {
+    return call("WorkspaceService.CreateSyncedBlock", blocks);
+  },
+  /**
    * CreateView appends a named view and returns it. The synthesized default
    * view is written together with the first saved view, so a database always
    * keeps at least one view.
@@ -225,6 +240,13 @@ export const WorkspaceService = {
    */
   deletePage(id: string): Promise<void> {
     return call("WorkspaceService.DeletePage", id);
+  },
+  /**
+   * DeleteSyncedBlock removes a canonical synced block document. Pages that
+   * still reference it keep the reference and can recreate it.
+   */
+  deleteSyncedBlock(id: string): Promise<void> {
+    return call("WorkspaceService.DeleteSyncedBlock", id);
   },
   /** DeleteView removes a view. The last view cannot be deleted. */
   deleteView(databaseID: string, viewID: string): Promise<void> {
@@ -279,6 +301,10 @@ export const WorkspaceService = {
   /** GetSyncStatus returns the current sync status. */
   getSyncStatus(): Promise<SyncStatus> {
     return call("WorkspaceService.GetSyncStatus");
+  },
+  /** GetSyncedBlock loads the canonical content of a synced block. */
+  getSyncedBlock(id: string): Promise<SyncedBlockDoc> {
+    return call("WorkspaceService.GetSyncedBlock", id);
   },
   /**
    * ImportMarkdown creates one new page per Markdown file under parentID (or at
@@ -348,13 +374,25 @@ export const WorkspaceService = {
   restorePage(id: string): Promise<void> {
     return call("WorkspaceService.RestorePage", id);
   },
-  /** SavePageContent updates the blocks content of an existing page. */
-  savePageContent(id: string, blocks: unknown): Promise<void> {
-    return call("WorkspaceService.SavePageContent", id, blocks);
+  /**
+   * SavePageContent updates the blocks content of an existing page together
+   * with the editor schema version they were written with. A negative version
+   * is rejected; zero means schema version 1 and stays absent on disk.
+   */
+  savePageContent(id: string, schemaVersion: number, blocks: unknown): Promise<void> {
+    return call("WorkspaceService.SavePageContent", id, schemaVersion, blocks);
   },
   /** SaveSyncConfig saves the WebDAV sync configuration. */
   saveSyncConfig(cfg: SyncConfig): Promise<void> {
     return call("WorkspaceService.SaveSyncConfig", cfg);
+  },
+  /**
+   * SaveSyncedBlock replaces the canonical content of a synced block. Content
+   * that would make the block reference itself, directly or through other
+   * blocks, is rejected: expanding it would never end.
+   */
+  saveSyncedBlock(id: string, blocks: unknown): Promise<void> {
+    return call("WorkspaceService.SaveSyncedBlock", id, blocks);
   },
   /**
    * SearchPages searches the titles and contents of pages and database records
@@ -446,6 +484,11 @@ export const events = {
   pageUpdated: event<string>("page_updated"),
   /** DatabaseUpdated event broadcast when database schema or rows change. */
   databaseUpdated: event<string>("database_updated"),
+  /**
+   * SyncedBlockUpdated event broadcast when a canonical synced block document
+   * changes; it carries the synced block ID.
+   */
+  syncedBlockUpdated: event<string>("synced_block_updated"),
   /** SyncStatusChanged event broadcast when sync state changes. */
   syncStatusChanged: event<SyncStatus>("sync_status_changed"),
   /**

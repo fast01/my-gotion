@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,6 +201,9 @@ func TestRebuildProjectsDatabasesRowsAndLinks(t *testing.T) {
 	backlinks, err := idx.GetBacklinks(target.ID)
 	if err != nil || len(backlinks) != 1 || backlinks[0].ID != linking.ID || backlinks[0].Kind != KindPage {
 		t.Errorf("unexpected backlinks: %+v (err %v)", backlinks, err)
+	}
+	if backlinks[0].BacklinkKind != BacklinkKindLink {
+		t.Errorf("a pageLink backlink should carry kind %q, got %+v", BacklinkKindLink, backlinks[0])
 	}
 
 	hits, err := idx.SearchPages("quarterly")
@@ -424,7 +428,10 @@ func TestExtractContentTextAndLinks(t *testing.T) {
 	if text != "alpha beta gamma" {
 		t.Errorf("unexpected text %q", text)
 	}
-	if !reflect.DeepEqual(links, []string{first, second}) {
+	if !reflect.DeepEqual(links, []PageLink{
+		{TargetID: first, Kind: BacklinkKindLink},
+		{TargetID: second, Kind: BacklinkKindLink},
+	}) {
 		t.Errorf("links should be unique valid ids in document order, got %v", links)
 	}
 
@@ -433,6 +440,63 @@ func TestExtractContentTextAndLinks(t *testing.T) {
 	}
 	if text, links := ExtractContent(json.RawMessage(`{broken`)); text != "" || links != nil {
 		t.Errorf("invalid blocks should yield nothing, got %q %v", text, links)
+	}
+}
+
+func TestExtractContentIndexesNewNodes(t *testing.T) {
+	pageID := uuid.NewString()
+	rawNode := `{"type":"paragraph","content":[{"type":"text","text":"preserved legacy words"}]}`
+	quotedRaw, err := json.Marshal(rawNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := json.RawMessage(fmt.Sprintf(`{"type":"doc","content":[
+		{"type":"columnList","content":[
+			{"type":"column","content":[
+				{"type":"mathInline","attrs":{"latex":"E = mc^2"}},
+				{"type":"mathBlock","attrs":{"latex":"\\nabla \\cdot E = 0"}},
+				{"type":"mention","attrs":{"type":"page","id":%q,"label":"Planner"}},
+				{"type":"mention","attrs":{"type":"date","date":"2026-10-18","label":"Today"}}]},
+			{"type":"column","content":[
+				{"type":"bookmark","attrs":{"url":"https://example.com/post","title":"Design notes","description":"How the grid works"}},
+				{"type":"embed","attrs":{"url":"https://example.com/embed","title":"Embedded page"}},
+				{"type":"mermaid","attrs":{"code":"graph TD; A-->B","caption":"Flow chart"}},
+				{"type":"pdf","attrs":{"src":"/asset/spec.pdf","name":"Spec sheet"}},
+				{"type":"video","attrs":{"src":"/asset/demo.mp4","title":"Demo reel"}},
+				{"type":"audio","attrs":{"src":"/asset/talk.mp3","caption":"Interview"}}]}]},
+		{"type":"toggle","content":[
+			{"type":"paragraph","content":[{"type":"text","text":"toggle body"}]}]},
+		{"type":"unknownBlock","attrs":{"type":"futureThing","raw":%s}}
+	]}`, pageID, quotedRaw))
+
+	text, links := ExtractContent(blocks)
+	for _, want := range []string{
+		"E = mc^2", `\nabla \cdot E = 0`, "Planner", "Today",
+		"Design notes", "How the grid works", "https://example.com/post",
+		"Embedded page", "graph TD; A-->B", "Flow chart",
+		"Spec sheet", "Demo reel", "Interview",
+		"toggle body", "preserved legacy words",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("extracted text should contain %q, got %q", want, text)
+		}
+	}
+	if !reflect.DeepEqual(links, []PageLink{{TargetID: pageID, Kind: BacklinkKindMention}}) {
+		t.Errorf("a page mention should record one mention link, got %v", links)
+	}
+}
+
+func TestExtractContentLinkOutranksMention(t *testing.T) {
+	pageID := uuid.NewString()
+	blocks := json.RawMessage(fmt.Sprintf(`{"type":"doc","content":[
+		{"type":"mention","attrs":{"type":"page","id":%q,"label":"Target"}},
+		{"type":"pageLink","attrs":{"id":%q,"title":"Target"}}
+	]}`, pageID, pageID))
+
+	_, links := ExtractContent(blocks)
+	want := []PageLink{{TargetID: pageID, Kind: BacklinkKindLink}}
+	if !reflect.DeepEqual(links, want) {
+		t.Errorf("one target yields one link and pageLink wins, got %v", links)
 	}
 }
 
@@ -571,5 +635,110 @@ func TestVersionOneCacheGainsViewsProjection(t *testing.T) {
 	}
 	if v, err := idx.UserVersion(); err != nil || v != SchemaVersion {
 		t.Errorf("expected schema %d, got %d (err %v)", SchemaVersion, v, err)
+	}
+}
+
+func TestRebuildIndexesNewNodeTextAndMentionLinks(t *testing.T) {
+	idx := newTestIndex(t)
+
+	target := newDoc("Target page", "")
+	mentioning := newDoc("Mentioning page", "")
+	rawNode := `{"type":"paragraph","content":[{"type":"text","text":"preserved legacy words"}]}`
+	quotedRaw, err := json.Marshal(rawNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mentioning.Blocks = json.RawMessage(fmt.Sprintf(`{"type":"doc","content":[
+		{"type":"bookmark","attrs":{"url":"https://example.com","title":"Bookmark Words","description":"card body"}},
+		{"type":"mathBlock","attrs":{"latex":"\\nabla \\cdot E"}},
+		{"type":"mermaid","attrs":{"code":"sequenceDiagram A->>B: ping"}},
+		{"type":"columnList","content":[{"type":"column","content":[
+			{"type":"paragraph","content":[{"type":"text","text":"column words"}]}]}]},
+		{"type":"unknownBlock","attrs":{"type":"futureThing","raw":%s}},
+		{"type":"mention","attrs":{"type":"page","id":%q,"label":"Target"}}
+	]}`, quotedRaw, target.ID))
+
+	if err := idx.RebuildIndexFromDisk([]fs.PageDoc{target, mentioning}, nil); err != nil {
+		t.Fatalf("RebuildIndexFromDisk failed: %v", err)
+	}
+
+	for _, query := range []string{"Bookmark", "card", "nabla", "sequenceDiagram", "column", "preserved"} {
+		hits, err := idx.SearchPages(query)
+		if err != nil {
+			t.Fatalf("SearchPages(%q) failed: %v", query, err)
+		}
+		if len(hits) != 1 || hits[0].ID != mentioning.ID {
+			t.Errorf("search %q should hit the page through its new node text, got %+v", query, hits)
+		}
+	}
+
+	backlinks, err := idx.GetBacklinks(target.ID)
+	if err != nil || len(backlinks) != 1 || backlinks[0].ID != mentioning.ID {
+		t.Fatalf("a page mention should produce a backlink, got %+v (err %v)", backlinks, err)
+	}
+	if backlinks[0].BacklinkKind != BacklinkKindMention {
+		t.Errorf("mention backlink should carry kind %q, got %+v", BacklinkKindMention, backlinks[0])
+	}
+}
+
+func TestVersionTwoCacheGainsPageLinkKind(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cache.db")
+	sourceID, targetID := uuid.NewString(), uuid.NewString()
+
+	// A pre-kind cache: user_version 2 and a page_links table without kind.
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE page_links (
+		source_id TEXT NOT NULL,
+		target_id TEXT NOT NULL,
+		PRIMARY KEY (source_id, target_id)
+	)`); err != nil {
+		t.Fatalf("creating the old page_links table failed: %v", err)
+	}
+	if _, err := raw.Exec("INSERT INTO page_links (source_id, target_id) VALUES (?, ?)", sourceID, targetID); err != nil {
+		t.Fatalf("inserting the old link failed: %v", err)
+	}
+	if _, err := raw.Exec("PRAGMA user_version = 2"); err != nil {
+		t.Fatalf("writing user_version failed: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := NewSQLiteIndex(dbPath)
+	if err != nil {
+		t.Fatalf("NewSQLiteIndex failed: %v", err)
+	}
+	t.Cleanup(func() { idx.Close() })
+
+	if err := idx.MigrateSchema(); err != nil {
+		t.Fatalf("MigrateSchema failed: %v", err)
+	}
+	if v, err := idx.UserVersion(); err != nil || v != SchemaVersion {
+		t.Fatalf("expected schema %d, got %d (err %v)", SchemaVersion, v, err)
+	}
+
+	var kind string
+	if err := idx.db.QueryRow("SELECT kind FROM page_links WHERE source_id = ?", sourceID).Scan(&kind); err != nil {
+		t.Fatalf("reading the migrated kind failed: %v", err)
+	}
+	if kind != BacklinkKindLink {
+		t.Errorf("old links should migrate to kind %q, got %q", BacklinkKindLink, kind)
+	}
+
+	mentionTarget := uuid.NewString()
+	if err := idx.ReplacePageLinks(sourceID, []PageLink{
+		{TargetID: targetID, Kind: BacklinkKindLink},
+		{TargetID: mentionTarget, Kind: BacklinkKindMention},
+	}); err != nil {
+		t.Fatalf("ReplacePageLinks on a migrated cache failed: %v", err)
+	}
+	if err := idx.db.QueryRow("SELECT kind FROM page_links WHERE source_id = ? AND target_id = ?", sourceID, mentionTarget).Scan(&kind); err != nil {
+		t.Fatalf("reading the mention kind failed: %v", err)
+	}
+	if kind != BacklinkKindMention {
+		t.Errorf("mention links should store their own kind, got %q", kind)
 	}
 }
