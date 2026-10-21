@@ -40,7 +40,7 @@ import {
   type ColumnType,
   type DatabaseView as SavedView,
   type ViewType,
-} from "../../mygo";
+} from "../../lib/api";
 import { PropertyCell } from "./PropertyCell";
 import { KanbanView } from "./views/KanbanView";
 import { CalendarView } from "./views/CalendarView";

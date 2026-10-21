@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { FileArchive, FileCode2, FileDown, Package } from "lucide-react";
-import { WorkspaceService } from "../../mygo";
+import { WorkspaceService } from "../../lib/api";
 import {
   DialogShell,
   Field,

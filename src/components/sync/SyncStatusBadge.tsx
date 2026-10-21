@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { WorkspaceService, events, type SyncStatus } from "../../mygo";
+import { WorkspaceService, events, type SyncStatus } from "../../lib/api";
 import { RefreshCw, AlertCircle, Cloud, CloudOff } from "lucide-react";
 
 interface SyncStatusBadgeProps {

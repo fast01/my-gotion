@@ -22,7 +22,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { GripVertical, Kanban } from "lucide-react";
-import type { ColumnDef, DatabaseRow } from "../../../mygo";
+import type { ColumnDef, DatabaseRow } from "../../../lib/api";
 import {
   OPTION_DOT_COLORS,
   fractionalSortOrder,

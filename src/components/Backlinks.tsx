@@ -1,7 +1,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CornerDownRight, FileText } from "lucide-react";
-import { WorkspaceService, type SearchResult } from "../mygo";
+import { WorkspaceService, type SearchResult } from "../lib/api";
 
 interface BacklinksProps {
   pageId: string;

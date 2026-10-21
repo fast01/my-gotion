@@ -2,7 +2,7 @@ import React from "react";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import type { Editor, Range } from "@tiptap/core";
 import { FileText, Music, Video } from "lucide-react";
-import { WorkspaceService } from "../../mygo";
+import { WorkspaceService } from "../../lib/api";
 import { log } from "../../lib/logger";
 
 export type MediaKind = "pdf" | "video" | "audio";

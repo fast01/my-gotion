@@ -9,7 +9,7 @@ import {
   type SystemInfo,
   type TaskProgress,
   type WorkspaceInfo,
-} from "../../mygo";
+} from "../../lib/api";
 import { useToast } from "../ui/Toast";
 import { useTheme, type ThemeMode } from "../../lib/theme";
 import { useEditorPrefs, type EditorFontSize } from "../../lib/editorPrefs";

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { WorkspaceService, events, type PageNode } from "../mygo";
+import { WorkspaceService, events, type PageNode } from "../lib/api";
 
 export function usePageTree() {
   const queryClient = useQueryClient();

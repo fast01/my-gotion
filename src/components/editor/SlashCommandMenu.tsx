@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor, Range } from "@tiptap/core";
-import { WorkspaceService } from "../../mygo";
+import { WorkspaceService } from "../../lib/api";
 import { log } from "../../lib/logger";
 import { pickAndInsertMedia, type MediaKind } from "./MediaNode";
 import { insertColumns } from "./ColumnsNode";

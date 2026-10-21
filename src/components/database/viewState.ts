@@ -6,7 +6,7 @@ import type {
   ViewFilter,
   ViewSort,
   ViewType,
-} from "../../mygo";
+} from "../../lib/api";
 
 /** The per-database localStorage key. UI state under this key never reaches Go. */
 export const DATABASE_UI_STORAGE_PREFIX = "mygotion:db-ui:";

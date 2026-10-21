@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import type { ColumnDef } from "../../mygo";
+import type { ColumnDef } from "../../lib/api";
 
 interface PropertyCellProps {
   column: ColumnDef;

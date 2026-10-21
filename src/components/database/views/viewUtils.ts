@@ -1,4 +1,4 @@
-import type { ColumnDef, DatabaseRow, DatabaseView, SelectOption } from "../../../mygo";
+import type { ColumnDef, DatabaseRow, DatabaseView, SelectOption } from "../../../lib/api";
 
 /** ViewRendererProps is the shared contract every advanced renderer receives. */
 export interface ViewRendererProps {

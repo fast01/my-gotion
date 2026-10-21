@@ -28,7 +28,7 @@ import {
   type PageNode,
   type DatabaseDoc,
   type RecentPage,
-} from "../mygo";
+} from "../lib/api";
 import { usePageTree, useWorkspaceMutations } from "../hooks/useWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "./ThemeToggle";

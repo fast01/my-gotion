@@ -27,7 +27,7 @@ import {
 import { BookmarkInsertDialog, type LinkCardAttrs } from "./BookmarkNode";
 import { MathEditDialog, setMathEditListener, type MathEditRequest } from "./MathNode";
 import { CURRENT_SCHEMA_VERSION, protectUnknown, schemaTypesFromExtensions } from "./schemaGuard";
-import { WorkspaceService, events } from "../../mygo";
+import { WorkspaceService, events } from "../../lib/api";
 import { useToast } from "../ui/Toast";
 import { useAutoSave } from "../../hooks/useAutoSave";
 import { Check, Loader2, AlertCircle, X, Star } from "lucide-react";

@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, Image as ImageIcon, LayoutGrid } from "lucide-react";
-import type { ColumnDef, DatabaseRow } from "../../../mygo";
+import type { ColumnDef, DatabaseRow } from "../../../lib/api";
 import {
   OPTION_DOT_COLORS,
   badgeColumns,

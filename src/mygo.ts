@@ -46,21 +46,10 @@ export interface DatabaseView {
   visibleColumns?: string[];
 }
 
-/** ExportOptions selects what to export and where. */
 export interface ExportOptions {
-  /** Kind is one of page-markdown, page-html, subtree-zip, workspace-zip. */
   kind: string;
-  /**
-   * PageID is the exported page (and, for page-html and subtree-zip, its
-   * subtree). It is ignored for workspace-zip.
-   */
   pageId: string;
-  /**
-   * DestDir is an absolute destination directory. Empty picks a timestamped
-   * folder under the user's Downloads/MyGotion.
-   */
   destDir: string;
-  /** InlineAssets embeds images as data URIs in the standalone HTML export. */
   inlineAssets: boolean;
 }
 
@@ -83,10 +72,6 @@ export interface LogInfo {
   levels: string[];
 }
 
-/**
- * MarkdownFile is one Markdown document read by the frontend and imported as a
- * new page.
- */
 export interface MarkdownFile {
   name: string;
   content: string;
@@ -181,10 +166,6 @@ export interface SystemInfo {
   goVersion: string;
 }
 
-/**
- * TaskProgress is the payload of the task_progress event and the record kept
- * by ListRecentTasks.
- */
 export interface TaskProgress {
   id: string;
   kind: string;
@@ -210,17 +191,10 @@ export interface ViewSort {
 
 export type ViewType = string;
 
-/** WorkspaceInfo describes one registered workspace. */
 export interface WorkspaceInfo {
   id: string;
-  /** Name is the display name shown in the workspace switcher. */
   name: string;
-  /**
-   * Path is the absolute workspace root that holds pages/, databases/,
-   * assets/ and its own cache.db and sync configuration.
-   */
   path: string;
-  /** Active marks the workspace the service currently serves. */
   active: boolean;
   createdAt: number;
 }
@@ -256,7 +230,11 @@ export const LogService = {
   },
 } as const;
 
-/** WorkspaceService is exposed to the frontend via mygo.Bind. */
+/**
+ * WorkspaceService is exposed to the frontend via mygo.Bind. It holds the
+ * application rules for one workspace root and reaches the outside world only
+ * through the ports it is given.
+ */
 export const WorkspaceService = {
   /** CancelTask asks a running task to stop at the next safe point. */
   cancelTask(id: string): Promise<void> {
@@ -620,32 +598,12 @@ export const WorkspaceService = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
-  /**
-   * TaskProgressEvent is broadcast whenever an export, backup or restore task
-   * changes state.
-   */
-  taskProgress: event<TaskProgress>("task_progress"),
-  /** TreeUpdated event broadcast when page hierarchy or titles change. */
   treeUpdated: event<boolean>("tree_updated"),
-  /** PageUpdated event broadcast when a specific page content changes. */
   pageUpdated: event<string>("page_updated"),
-  /** DatabaseUpdated event broadcast when database schema or rows change. */
   databaseUpdated: event<string>("database_updated"),
-  /**
-   * SyncedBlockUpdated event broadcast when a canonical synced block document
-   * changes; it carries the synced block ID.
-   */
   syncedBlockUpdated: event<string>("synced_block_updated"),
-  /** SyncStatusChanged event broadcast when sync state changes. */
   syncStatusChanged: event<SyncStatus>("sync_status_changed"),
-  /**
-   * SyncConflict event broadcast when a sync kept a local copy of a file that
-   * changed on both sides; it carries the name of the conflict file.
-   */
   syncConflict: event<string>("sync_conflict"),
-  /**
-   * WorkspaceSwitched event broadcast after a workspace switch completed; it
-   * carries the ID of the workspace now active.
-   */
   workspaceSwitched: event<string>("workspace_switched"),
+  taskProgress: event<TaskProgress>("task_progress"),
 } as const;

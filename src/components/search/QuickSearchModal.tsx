@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Command } from "cmdk";
 import { Search, FileText, Loader2, Table2, Rows3 } from "lucide-react";
-import { WorkspaceService, type SearchResult } from "../../mygo";
+import { WorkspaceService, type SearchResult } from "../../lib/api";
 import { log } from "../../lib/logger";
 
 interface QuickSearchModalProps {

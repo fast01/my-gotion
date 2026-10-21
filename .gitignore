@@ -9,3 +9,7 @@ generated-images/
 
 # Serena MCP tool cache
 .serena/
+
+# Local agent scratch space
+.omp/
+.gsd/

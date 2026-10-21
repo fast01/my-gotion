@@ -1,4 +1,4 @@
-import { LogService } from "../mygo";
+import { LogService } from "./api";
 
 type Level = "debug" | "info" | "warn" | "error";
 type Fields = Record<string, unknown>;

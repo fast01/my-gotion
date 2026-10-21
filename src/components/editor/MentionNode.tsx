@@ -5,7 +5,7 @@ import { PluginKey } from "@tiptap/pm/state";
 import Mention, { type MentionNodeAttrs, type MentionOptions } from "@tiptap/extension-mention";
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionOptions, type SuggestionProps } from "@tiptap/suggestion";
 import { CalendarDays, FileText, Search } from "lucide-react";
-import { WorkspaceService, type PageNode } from "../../mygo";
+import { WorkspaceService, type PageNode } from "../../lib/api";
 import { log } from "../../lib/logger";
 
 export type MentionKind = "page" | "date" | "pick";

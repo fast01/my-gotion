@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Loader2, XCircle } from "lucide-react";
-import { WorkspaceService, events, type TaskProgress } from "../../mygo";
+import { WorkspaceService, events, type TaskProgress } from "../../lib/api";
 import { useToast } from "../ui/Toast";
 import { errorText } from "./DialogShell";
 

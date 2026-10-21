@@ -5,7 +5,7 @@ import {
   type DatabaseDoc,
   type DatabaseRow,
   type ColumnDef as MyGoColumnDef,
-} from "../../mygo";
+} from "../../lib/api";
 import { PropertyCell } from "./PropertyCell";
 import { Editor } from "../editor/Editor";
 import { ArrowLeft, Type, Hash, List, Calendar, CheckSquare } from "lucide-react";

@@ -10,7 +10,7 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import type { DatabaseView, ViewType } from "../../mygo";
+import type { DatabaseView, ViewType } from "../../lib/api";
 import { SUPPORTED_VIEW_TYPES, VIEW_TYPE_LABELS } from "./viewState";
 
 type IconComponent = React.ComponentType<{ className?: string }>;

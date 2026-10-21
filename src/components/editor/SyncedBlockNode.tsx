@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Editor, JSONContent } from "@tiptap/core";
 import { EditorContent, NodeViewWrapper, useEditor, type NodeViewProps } from "@tiptap/react";
 import { AlertTriangle, Check, Loader2, Repeat } from "lucide-react";
-import { WorkspaceService, events } from "../../mygo";
+import { WorkspaceService, events } from "../../lib/api";
 import { useToast } from "../ui/Toast";
 import { protectUnknown, restoreUnknown, schemaTypesFromExtensions } from "./schemaGuard";
 import { getSyncedBlockContentExtensions } from "./extensions";

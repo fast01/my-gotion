@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FileText, Table2 } from "lucide-react";
-import type { RecentPage } from "../../mygo";
+import type { RecentPage } from "../../lib/api";
 
 /** formatRelativeTime turns an access timestamp into a short relative label. */
 export function formatRelativeTime(timestamp: number, now: number): string {

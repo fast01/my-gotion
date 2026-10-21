@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, Loader2, Upload, X } from "lucide-react";
-import { WorkspaceService, type MarkdownFile, type PageDoc } from "../../mygo";
+import { WorkspaceService, type MarkdownFile, type PageDoc } from "../../lib/api";
 import { useToast } from "../ui/Toast";
 import {
   DialogShell,

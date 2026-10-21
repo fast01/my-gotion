@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArchiveRestore } from "lucide-react";
-import { WorkspaceService } from "../../mygo";
+import { WorkspaceService } from "../../lib/api";
 import { useToast } from "../ui/Toast";
 import {
   DialogShell,

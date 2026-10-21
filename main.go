@@ -8,8 +8,10 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"my-gotion/internal/adapters/mygoevents"
+	"my-gotion/internal/adapters/workspaceregistry"
+	"my-gotion/internal/bootstrap"
 	"my-gotion/internal/logging"
-	"my-gotion/internal/storage"
 )
 
 // AppService handles application-level metadata and health checks.
@@ -101,7 +103,7 @@ func (LogService) OpenFolder() error {
 func main() {
 	app := logging.Component("app")
 	logDir := ""
-	if dir, err := storage.UserDataDir(); err == nil {
+	if dir, err := workspaceregistry.UserDataDir(); err == nil {
 		logDir = filepath.Join(dir, "mygotion", "logs")
 	}
 	if err := logging.Setup(logging.Options{Dir: logDir, Console: true}); err != nil {
@@ -118,10 +120,14 @@ func main() {
 
 	dataDir := "data"
 
-	// NewWorkspaceService treats baseDir as the workspace root and derives
-	// <baseDir>/pages, <baseDir>/databases, <baseDir>/assets from it, so the
-	// root is `data/` — not `data/pages/`.
-	workspaceSvc, err := storage.NewWorkspaceService(dataDir, filepath.Join(dataDir, "cache.db"))
+	// The composition root derives <baseDir>/pages, <baseDir>/databases,
+	// <baseDir>/assets from the root, so it is `data/` — not `data/pages/`.
+	workspaceSvc, err := bootstrap.Open(
+		dataDir,
+		filepath.Join(dataDir, "cache.db"),
+		mygoevents.New(),
+		workspaceregistry.New(),
+	)
 	if err != nil {
 		app.Error("failed to initialize workspace service", "error", err)
 		_ = logging.Close()

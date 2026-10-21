@@ -7,7 +7,7 @@ import {
   type DatabaseRow,
   type PageDoc,
   type SearchResult,
-} from "./mygo";
+} from "./lib/api";
 import { Sidebar } from "./components/Sidebar";
 import { Editor } from "./components/editor/Editor";
 import { QuickSearchModal } from "./components/search/QuickSearchModal";

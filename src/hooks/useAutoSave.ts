@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
-import { WorkspaceService } from "../mygo";
+import { WorkspaceService } from "../lib/api";
 import { CURRENT_SCHEMA_VERSION, restoreUnknown } from "../components/editor/schemaGuard";
 import { log } from "../lib/logger";
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import type { DatabaseRow } from "../../../mygo";
+import type { DatabaseRow } from "../../../lib/api";
 import {
   dateKeyOf,
   formatDateKey,

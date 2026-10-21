@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { HardDriveDownload } from "lucide-react";
-import { WorkspaceService } from "../../mygo";
+import { WorkspaceService } from "../../lib/api";
 import {
   DialogShell,
   Field,

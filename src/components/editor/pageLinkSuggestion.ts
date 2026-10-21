@@ -1,7 +1,7 @@
 import { Extension, type Editor, type Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps, type SuggestionKeyDownProps } from "@tiptap/suggestion";
-import { WorkspaceService, type PageNode } from "../../mygo";
+import { WorkspaceService, type PageNode } from "../../lib/api";
 import { log } from "../../lib/logger";
 
 export interface PageLinkItem {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Loader2, Pencil, Plus } from "lucide-react";
-import { WorkspaceService, type WorkspaceInfo } from "../../mygo";
+import { WorkspaceService, type WorkspaceInfo } from "../../lib/api";
 import { useToast } from "../ui/Toast";
 
 interface WorkspaceSwitcherProps {
