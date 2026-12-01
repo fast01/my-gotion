@@ -10,4 +10,8 @@ export default defineConfig({
   frontendDist: "dist",
   bindings: "src/mygo.ts",
   out: "build",
+  macos: {
+    // build-macos.command also sets the Go linker's deployment target to 12.0.
+    minimumSystemVersion: "12.0",
+  },
 });

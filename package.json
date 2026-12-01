@@ -48,7 +48,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "mygo-cli": "^0.5.5",
+    "mygo-cli": "0.10.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.8.0",
     "vite": "^6.2.0"

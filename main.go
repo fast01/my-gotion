@@ -10,8 +10,10 @@ import (
 	"github.com/egoist/mygo"
 	"my-gotion/internal/adapters/mygoevents"
 	"my-gotion/internal/adapters/workspaceregistry"
+	workspaceapp "my-gotion/internal/app"
 	"my-gotion/internal/bootstrap"
 	"my-gotion/internal/logging"
+	"my-gotion/internal/ports"
 )
 
 // AppService handles application-level metadata and health checks.
@@ -100,7 +102,39 @@ func (LogService) OpenFolder() error {
 	return nil
 }
 
+// startupDataDir keeps workspace selection independent of Finder's working directory.
+func startupDataDir(reg ports.WorkspaceRegistry) (string, error) {
+	for _, item := range reg.Items {
+		if item.ID == reg.ActiveID && item.Path != "" {
+			info, err := os.Stat(item.Path)
+			if err != nil {
+				return "", fmt.Errorf("active workspace %q is unavailable: %w", item.Path, err)
+			}
+			if !info.IsDir() {
+				return "", fmt.Errorf("active workspace %q is not a directory", item.Path)
+			}
+			return item.Path, nil
+		}
+	}
+	root, err := workspaceregistry.DataRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "default"), nil
+}
+
 func main() {
+	// Binding generation needs method signatures, never live workspace resources.
+	if os.Getenv("MYGO_GENERATE") != "" {
+		mygo.Bind(AppService{})
+		mygo.Bind(LogService{})
+		mygo.Bind(&workspaceapp.WorkspaceService{})
+		if err := mygo.App.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	app := logging.Component("app")
 	logDir := ""
 	if dir, err := workspaceregistry.UserDataDir(); err == nil {
@@ -118,15 +152,26 @@ func main() {
 		"log", logging.Path(),
 	)
 
-	dataDir := "data"
+	registry := workspaceregistry.New()
+	reg, err := registry.Load()
+	if err != nil {
+		app.Error("failed to load workspace registry", "error", err)
+		_ = logging.Close()
+		os.Exit(1)
+	}
+	dataDir, err := startupDataDir(reg)
+	if err != nil {
+		app.Error("failed to resolve workspace directory", "error", err)
+		_ = logging.Close()
+		os.Exit(1)
+	}
 
-	// The composition root derives <baseDir>/pages, <baseDir>/databases,
-	// <baseDir>/assets from the root, so it is `data/` — not `data/pages/`.
+	// All stores and the projection cache belong to the selected workspace root.
 	workspaceSvc, err := bootstrap.Open(
 		dataDir,
 		filepath.Join(dataDir, "cache.db"),
 		mygoevents.New(),
-		workspaceregistry.New(),
+		registry,
 	)
 	if err != nil {
 		app.Error("failed to initialize workspace service", "error", err)
