@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"my-gotion/internal/adapters/sqlite"
-	"my-gotion/internal/adapters/workspaceregistry"
 	"my-gotion/internal/domain"
 	"my-gotion/internal/ports"
 )
@@ -421,9 +420,9 @@ func TestRecentPagesAreLocalOnly(t *testing.T) {
 }
 
 func TestWorkspaceCreateSwitchRenameAndIsolation(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	defaultRoot := t.TempDir()
-	registry := workspaceregistry.New()
+	dataRoot := t.TempDir()
+	registry := newMemRegistry(dataRoot)
 	svc := openWorkspaceWithRegistry(t, defaultRoot, registry)
 
 	list, err := svc.ListWorkspaces()
@@ -447,10 +446,6 @@ func TestWorkspaceCreateSwitchRenameAndIsolation(t *testing.T) {
 	}
 
 	work, err := svc.CreateWorkspace("Work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dataRoot, err := workspaceregistry.DataRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,11 +539,8 @@ func TestWorkspaceCreateSwitchRenameAndIsolation(t *testing.T) {
 }
 
 func TestSwitchWorkspaceRollsBackOnFailure(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
 	root := t.TempDir()
-	registry := workspaceregistry.New()
+	registry := newMemRegistry(t.TempDir())
 	svc := openWorkspaceWithRegistry(t, root, registry)
 	page, err := svc.CreatePage("", "Keep me")
 	if err != nil {

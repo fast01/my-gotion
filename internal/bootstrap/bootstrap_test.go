@@ -6,18 +6,22 @@ import (
 	"testing"
 
 	"my-gotion/internal/adapters/mygoevents"
-	"my-gotion/internal/adapters/workspaceregistry"
+	"my-gotion/internal/ports"
 )
+
+type testRegistry struct{ reg ports.WorkspaceRegistry }
+
+func (r *testRegistry) Load() (ports.WorkspaceRegistry, error) { return r.reg, nil }
+func (r *testRegistry) Save(reg ports.WorkspaceRegistry) error { r.reg = reg; return nil }
+func (r *testRegistry) CreateDir(string) (string, error)       { return "", nil }
+func (r *testRegistry) SamePath(a, b string) bool              { return filepath.Clean(a) == filepath.Clean(b) }
 
 // TestOpenWiresRealAdapters drives the composition root end to end: a page
 // created through the service must land as a JSON file and come back from a
 // fresh read.
 func TestOpenWiresRealAdapters(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
 	root := t.TempDir()
-	svc, err := Open(root, filepath.Join(root, "cache.db"), mygoevents.New(), workspaceregistry.New())
+	svc, err := Open(root, filepath.Join(root, "cache.db"), mygoevents.New(), &testRegistry{})
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
