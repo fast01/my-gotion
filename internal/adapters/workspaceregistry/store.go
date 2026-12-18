@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"my-gotion/internal/ports"
 )
@@ -99,6 +100,38 @@ func (Store) Save(reg ports.WorkspaceRegistry) error {
 	if err != nil {
 		return err
 	}
+	return save(path, reg)
+}
+
+// SaveWithBackup preserves the previous registry before replacing it.
+func (Store) SaveWithBackup(reg ports.WorkspaceRegistry) error {
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	return saveWithBackup(path, reg)
+}
+
+func saveWithBackup(path string, reg ports.WorkspaceRegistry) error {
+	original, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("failed to read workspace registry for backup: %w", err)
+	}
+	backup := path + ".backup-" + time.Now().UTC().Format("20060102T150405.000000000Z")
+	f, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to create workspace registry backup: %w", err)
+	}
+	_, writeErr := f.Write(original)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(backup)
+		return fmt.Errorf("failed to write workspace registry backup: %w", errors.Join(writeErr, closeErr))
+	}
+	return save(path, reg)
+}
+
+func save(path string, reg ports.WorkspaceRegistry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}

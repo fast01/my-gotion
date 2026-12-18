@@ -8,10 +8,8 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
-	"my-gotion/internal/adapters/mygoevents"
 	"my-gotion/internal/adapters/workspaceregistry"
 	workspaceapp "my-gotion/internal/app"
-	"my-gotion/internal/bootstrap"
 	"my-gotion/internal/logging"
 	"my-gotion/internal/ports"
 )
@@ -105,7 +103,7 @@ func (LogService) OpenFolder() error {
 // startupDataDir keeps workspace selection independent of Finder's working directory.
 func startupDataDir(reg ports.WorkspaceRegistry) (string, error) {
 	for _, item := range reg.Items {
-		if item.ID == reg.ActiveID && item.Path != "" {
+		if item.ID == reg.ActiveID {
 			info, err := os.Stat(item.Path)
 			if err != nil {
 				return "", fmt.Errorf("active workspace %q is unavailable: %w", item.Path, err)
@@ -152,53 +150,8 @@ func main() {
 		"log", logging.Path(),
 	)
 
-	registry := workspaceregistry.New()
-	reg, err := registry.Load()
+	err := runApplication(workspaceregistry.New(), chooseStartupDirectory)
 	if err != nil {
-		app.Error("failed to load workspace registry", "error", err)
-		_ = logging.Close()
-		os.Exit(1)
-	}
-	dataDir, err := startupDataDir(reg)
-	if err != nil {
-		app.Error("failed to resolve workspace directory", "error", err)
-		_ = logging.Close()
-		os.Exit(1)
-	}
-
-	// All stores and the projection cache belong to the selected workspace root.
-	workspaceSvc, err := bootstrap.Open(
-		dataDir,
-		filepath.Join(dataDir, "cache.db"),
-		mygoevents.New(),
-		registry,
-	)
-	if err != nil {
-		app.Error("failed to initialize workspace service", "error", err)
-		_ = logging.Close()
-		os.Exit(1)
-	}
-	defer workspaceSvc.Close()
-
-	mygo.Bind(AppService{})
-	mygo.Bind(LogService{})
-	mygo.Bind(workspaceSvc)
-
-	mygo.App.WhenReady(func() {
-		app.Info("window ready")
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:           "MyGotion",
-			Width:           1100,
-			Height:          750,
-			MinWidth:        800,
-			MinHeight:       600,
-			BackgroundColor: "light-dark(#ffffff, #191919)",
-			StateKey:        "mygotion_main",
-			URL:             "/",
-		})
-	})
-
-	if err := mygo.App.Run(); err != nil {
 		app.Error("application exited with an error", "error", err)
 		_ = logging.Close()
 		os.Exit(1)
